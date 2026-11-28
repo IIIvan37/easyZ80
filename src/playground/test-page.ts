@@ -8,10 +8,16 @@ export const wasm = readFileSync(
 );
 
 /** A playground as the blog writes it: the highlighted code in a <pre>. */
-export async function mount(source: string, lang = "fr") {
+export async function mount(
+  source: string,
+  lang = "fr",
+  attributes: Readonly<Record<string, string>> = {},
+) {
   const page = document.createElement("div");
   page.lang = lang;
   const playground = document.createElement("z80-playground");
+  for (const [name, value] of Object.entries(attributes))
+    playground.setAttribute(name, value);
   const pre = document.createElement("pre");
   pre.textContent = source;
   playground.append(pre);

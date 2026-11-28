@@ -5,6 +5,7 @@ import {
   FLAG_NAMES,
   type Registers,
   SCREEN_SIZE,
+  WINDOW_SIZE,
 } from "../machine/machine.ts";
 import { explain, type Lang } from "./messages.ts";
 import "./z80-playground.css";
@@ -40,6 +41,8 @@ interface Texts {
   readonly run: string;
   readonly pause: string;
   readonly reset: string;
+  /** Names the field of the memory view's address. */
+  readonly memory: string;
   /** Puts the line number before an error's sentence. */
   readonly atLine: (line: number, sentence: string) => string;
 }
@@ -50,6 +53,7 @@ const TEXTS: Readonly<Record<Lang, Texts>> = {
     run: "Lancer",
     pause: "Pause",
     reset: "Remise à zéro",
+    memory: "Mémoire",
     atLine: (line, sentence) => `Ligne ${line} : ${sentence}`,
   },
   en: {
@@ -57,20 +61,28 @@ const TEXTS: Readonly<Record<Lang, Texts>> = {
     run: "Run",
     pause: "Pause",
     reset: "Reset",
+    memory: "Memory",
     atLine: (line, sentence) => `Line ${line}: ${sentence}`,
   },
 };
 
-const REGISTERS = [
-  "af",
-  "bc",
-  "de",
-  "hl",
-  "ix",
-  "iy",
-  "sp",
-  "pc",
-] as const satisfies readonly (keyof Registers)[];
+/** The registers, row by row: a pair of the main set shares its row with its secondary. */
+const REGISTER_ROWS = [
+  ["af", "afPrime"],
+  ["bc", "bcPrime"],
+  ["de", "dePrime"],
+  ["hl", "hlPrime"],
+  ["ix"],
+  ["iy"],
+  ["sp"],
+  ["pc"],
+] as const satisfies readonly (readonly (keyof Registers)[])[];
+
+const REGISTERS = REGISTER_ROWS.flat();
+
+/** How the page names a register: `afPrime` is AF'. */
+const registerName = (name: keyof Registers) =>
+  name.replace("Prime", "'").toUpperCase();
 
 const NO_CHANGES: Changes = { registers: [], flags: [], memory: [] };
 
@@ -117,6 +129,21 @@ const INSTRUCTIONS_PER_FRAME = 200;
 const hex = (value: number, digits: number) =>
   `#${value.toString(16).toUpperCase().padStart(digits, "0")}`;
 
+/** The address of the `memory` attribute, `#FFF0` or `65520`; undefined when it holds none. */
+function attributeAddress(text: string | null) {
+  const match = /^(?:#([0-9a-f]{1,4})|(\d{1,5}))$/i.exec(text ?? "");
+  const address = match?.[1]
+    ? Number.parseInt(match[1], 16)
+    : Number(match?.[2] ?? Number.NaN);
+  return address <= 0xffff ? address : undefined;
+}
+
+/** The address a reader types: 1 to 4 hexadecimal digits, `#` optional; undefined when it is not one. */
+function typedAddress(text: string) {
+  const digits = /^#?([0-9a-f]{1,4})$/i.exec(text.trim())?.[1];
+  return digits === undefined ? undefined : Number.parseInt(digits, 16);
+}
+
 const fetchWasm = async () =>
   new Uint8Array(
     await (
@@ -140,22 +167,54 @@ interface CellValue {
   readonly changed: boolean;
 }
 
-/** A table of names; `show` puts a value next to each name, in order. */
-function table(names: readonly string[]) {
+const NO_VALUE: CellValue = { value: "", changed: false };
+
+/**
+ * A table of names, given row by row; `show` puts a value next to each name,
+ * in reading order.
+ */
+function table(rows: readonly (readonly string[])[]) {
   const element = document.createElement("table");
-  const cells = names.map((name) => {
+  const cells = rows.flatMap((names) => {
     const row = element.insertRow();
-    const header = document.createElement("th");
-    header.textContent = name;
-    row.append(header);
-    return row.insertCell();
+    return names.map((name) => {
+      const header = document.createElement("th");
+      header.textContent = name;
+      row.append(header);
+      return row.insertCell();
+    });
   });
   const show = (values: readonly CellValue[]) =>
     cells.forEach((cell, i) => {
-      const { value = "", changed = false } = values[i] ?? {};
-      cell.replaceChildren(changed ? mark(value) : value);
+      fill(cell, values[i]);
     });
   return { element, show };
+}
+
+const BYTES_PER_ROW = 8;
+
+/** The memory window: rows of bytes, each row after its address. */
+function memoryTable() {
+  const element = document.createElement("table");
+  const rows = Array.from({ length: WINDOW_SIZE / BYTES_PER_ROW }, () => {
+    const row = element.insertRow();
+    const header = document.createElement("th");
+    row.append(header);
+    const cells = Array.from({ length: BYTES_PER_ROW }, () => row.insertCell());
+    return { header, cells };
+  });
+  const show = (address: number, bytes: readonly CellValue[]) =>
+    rows.forEach(({ header, cells }, r) => {
+      header.textContent = hex((address + r * BYTES_PER_ROW) & 0xffff, 4);
+      cells.forEach((cell, i) => {
+        fill(cell, bytes[r * BYTES_PER_ROW + i]);
+      });
+    });
+  return { element, show };
+}
+
+function fill(cell: HTMLElement, { value, changed }: CellValue = NO_VALUE) {
+  cell.replaceChildren(changed ? mark(value) : value);
 }
 
 function box(className: string, ...children: HTMLElement[]) {
@@ -221,10 +280,36 @@ export function definePlayground({
       const errors = document.createElement("ul");
       errors.setAttribute("role", "alert");
       errors.className = "z80-errors";
-      const registers = table(REGISTERS.map((name) => name.toUpperCase()));
+      const registers = table([
+        ...REGISTER_ROWS.map((row) => row.map(registerName)),
+        ["R"],
+      ]);
       const flags = table(
-        FLAG_NAMES.map((flag) => (flag === "PV" ? "P/V" : flag)),
+        FLAG_NAMES.map((flag) => [flag === "PV" ? "P/V" : flag]),
       );
+
+      const memory = memoryTable();
+      // Once set, by the attribute or by the reader, the address outlives reset and edits.
+      let watched = attributeAddress(this.getAttribute("memory"));
+      const addressField = document.createElement("input");
+      addressField.spellcheck = false;
+      const addressLabel = document.createElement("label");
+      addressLabel.append(texts.memory, " ", addressField);
+      const watch = (address: number) => {
+        machine.watch(address);
+        addressField.value = hex(address, 4);
+        addressField.removeAttribute("aria-invalid");
+      };
+      addressField.addEventListener("change", () => {
+        const address = typedAddress(addressField.value);
+        if (address === undefined) {
+          addressField.setAttribute("aria-invalid", "true");
+          return;
+        }
+        watched = address;
+        watch(address);
+        render();
+      });
 
       const listing = document.createElement("ol");
       listing.className = "z80-listing";
@@ -259,10 +344,18 @@ export function definePlayground({
         // A mark that changes at each frame would only flicker.
         const changed =
           frameRequest === undefined ? snapshot.changed : NO_CHANGES;
-        registers.show(
-          REGISTERS.map((name) => ({
+        registers.show([
+          ...REGISTERS.map((name) => ({
             value: hex(snapshot.registers[name], 4),
             changed: changed.registers.includes(name),
+          })),
+          { value: hex(snapshot.r, 2), changed: false },
+        ]);
+        memory.show(
+          snapshot.memory.address,
+          snapshot.memory.bytes.map((byte, i) => ({
+            value: hex(byte, 2).slice(1),
+            changed: changed.memory.includes(i),
           })),
         );
         flags.show(
@@ -319,6 +412,7 @@ export function definePlayground({
         assembly = assemble(source);
         stop();
         machine.load(assembly.blocks);
+        watch(watched ?? assembly.blocks[0]?.address ?? 0);
         errors.replaceChildren(
           ...assembly.errors.map((error) => {
             const item = document.createElement("li");
@@ -356,7 +450,11 @@ export function definePlayground({
         box(
           "z80-machine",
           screen,
-          box("z80-cpu", registers.element, flags.element),
+          box(
+            "z80-state",
+            box("z80-cpu", registers.element, flags.element),
+            box("z80-memory", addressLabel, memory.element),
+          ),
           listing,
         ),
       );
