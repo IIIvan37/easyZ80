@@ -47,7 +47,7 @@ z80-playground canvas {
   width: min(var(--z80-screen), 100% - 2 * var(--z80-screen-edge));
   aspect-ratio: 1;
   image-rendering: pixelated;
-  border: var(--z80-screen-edge) solid var(--z80-machine-border, #000);
+  border: var(--z80-screen-edge) solid #000;
   background: #000;
 }
 

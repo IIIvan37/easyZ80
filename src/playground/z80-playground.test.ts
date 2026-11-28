@@ -29,9 +29,15 @@ function register(playground: HTMLElement, name: string) {
 
 /** The colour the page gives to the machine's border. */
 function border(playground: HTMLElement) {
-  return playground
-    .querySelector("canvas")
-    ?.style.getPropertyValue("--z80-machine-border");
+  return playground.querySelector("canvas")?.style.borderColor;
+}
+
+/** A playground whose program has just written colour 2 to port #FE. */
+async function redBorder() {
+  const playground = await mount("ld a,2\nout (#FE),a\nhalt");
+  button(playground, "Pas à pas").click();
+  button(playground, "Pas à pas").click();
+  return playground;
 }
 
 function errors(playground: HTMLElement) {
@@ -175,20 +181,15 @@ describe("<z80-playground>", () => {
     expect(register(playground, "AF")).toBe("#FFFF");
   });
 
-  it("paints the border in the colour written to port #FE", async () => {
-    const playground = await mount("ld a,2\nout (#FE),a\nhalt");
-    expect(border(playground)).toBe("#000000");
+  it("paints the border black until a program writes to port #FE", async () => {
+    const black = await mount("halt");
+    expect(border(black)).toBe("#000000");
 
-    button(playground, "Pas à pas").click();
-    button(playground, "Pas à pas").click();
-
-    expect(border(playground)).toBe("#880000");
+    expect(border(await redBorder())).toBe("#880000");
   });
 
   it("paints the border black again on reset", async () => {
-    const playground = await mount("ld a,2\nout (#FE),a\nhalt");
-    button(playground, "Pas à pas").click();
-    button(playground, "Pas à pas").click();
+    const playground = await redBorder();
 
     button(playground, "Remise à zéro").click();
 
@@ -196,10 +197,8 @@ describe("<z80-playground>", () => {
   });
 
   it("paints the border black again when the code changes", async () => {
-    const playground = await mount("ld a,2\nout (#FE),a\nhalt");
+    const playground = await redBorder();
     const view = await editorOf(playground);
-    button(playground, "Pas à pas").click();
-    button(playground, "Pas à pas").click();
 
     view.dispatch({ changes: { from: 0, insert: "nop\n" } });
 
