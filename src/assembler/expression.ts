@@ -33,6 +33,8 @@ export function evaluate(
   lookup: Lookup,
   here: number,
 ): number | ExpressionProblem | undefined {
+  // Most operands are a register: no need to read them as an expression.
+  if (isRegister(text.trim().toUpperCase())) return undefined;
   TOKEN.lastIndex = 0;
   let token = next();
 

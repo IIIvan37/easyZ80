@@ -89,15 +89,12 @@ const REGISTER_NAMES = new Set([
 /** A register or a condition: a name that is never a label. */
 export const isRegister = (text: string) => REGISTER_NAMES.has(text);
 
-/** A number written in decimal, or in hexadecimal after `#`, maybe negative. */
-export function number(text: string): number | undefined {
-  if (REGISTER_NAMES.has(text)) return undefined;
-  const [, minus, digits = ""] = /^(-?)(#[0-9A-F]+|\d+)$/.exec(text) ?? [];
-  if (minus === undefined) return undefined;
-  const n = digits.startsWith("#")
-    ? Number.parseInt(digits.slice(1), 16)
-    : Number(digits);
-  return minus === "-" ? -n : n;
+/**
+ * A number in decimal, never negative. `resolve` in assemble.ts writes the
+ * value of each expression so, and the sign of a displacement apart.
+ */
+function number(text: string): number | undefined {
+  return /^\d+$/.test(text) ? Number(text) : undefined;
 }
 
 /**
@@ -115,20 +112,26 @@ export function outOfRange(n: number, bits: 8 | 16): OutOfRange | undefined {
 export const toBits = (n: number, bits: 8 | 16): number | OutOfRange =>
   outOfRange(n, bits) ?? n & (2 ** bits - 1);
 
-/** A number that fits in `bits` bits. */
+/** A number that fits in `bits` bits: the only reader of a negative number. */
 const fitting =
   (bits: 8 | 16): Operand =>
   (text) => {
-    const n = number(text);
-    return n === undefined ? undefined : toBits(n, bits);
+    const minus = text.startsWith("-");
+    const n = number(minus ? text.slice(1) : text);
+    return n === undefined ? undefined : toBits(minus ? -n : n, bits);
   };
 export const byte = fitting(8);
 export const word16 = fitting(16);
-/** A count of bytes: a word that is never negative. */
-export const byteCount: Operand = (text) => {
-  const n = number(text);
-  return n === undefined || n < 0 ? undefined : word16(text);
-};
+
+/** A number, never negative, that fits in `bits` bits. */
+const unsigned =
+  (bits: 8 | 16): Operand =>
+  (text) => {
+    const n = number(text);
+    return n === undefined ? undefined : (outOfRange(n, bits) ?? n);
+  };
+/** A count of bytes, for DEFS. */
+export const byteCount = unsigned(16);
 
 /** What `inner` reads, written in brackets. */
 const inBrackets =
@@ -142,12 +145,12 @@ const memory = inBrackets(word16);
 /** A port number in brackets, for IN and OUT. */
 const port = inBrackets(byte);
 
-/** A number, never negative, that `accepts` lets through. */
+/** A number that `accepts` lets through. */
 const numberWhere =
   (accepts: (n: number) => boolean): Operand =>
   (text) => {
     const n = number(text);
-    return n !== undefined && n >= 0 && accepts(n) ? n : undefined;
+    return n !== undefined && accepts(n) ? n : undefined;
   };
 
 /** Whether `n` fits in a signed byte. */
@@ -454,7 +457,7 @@ export const isMnemonic = (text: string) => MNEMONICS.has(text);
 
 const INDEX_PREFIX = { IX: 0xdd, IY: 0xfd } as const;
 // `(IX+52)`, `(IY-16)`, `(IX)`; the displacement is a number of the source.
-export const DISPLACED = /^\((I[XY])(?:\s*([+-])\s*(.+))?\)$/;
+export const DISPLACED = /^\((I[XY])(?:\s*([+-])\s*(.+))?\)$/i;
 
 /**
  * The bytes of one instruction at `address`, operands upper-cased and trimmed,

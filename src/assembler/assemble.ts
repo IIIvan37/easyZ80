@@ -49,12 +49,12 @@ const unknown = (label: string): ExpressionProblem => ({
 export function assemble(source: string): Assembly {
   // A constant can use a constant defined below it, which can use another:
   // each first pass defines one more of them, until no name is new.
-  let labels: ReadonlyMap<string, number> = new Map();
-  for (let count = -1; labels.size > count; ) {
-    count = labels.size;
-    labels = pass(source, labels, true).labels;
+  let first = pass(source, new Map(), true);
+  for (let count = 0; first.waiting && first.labels.size > count; ) {
+    count = first.labels.size;
+    first = pass(source, first.labels, true);
   }
-  const { blocks, errors } = pass(source, labels, false);
+  const { blocks, errors } = pass(source, first.labels, false);
   return { blocks, errors };
 }
 
@@ -66,9 +66,14 @@ function pass(
   source: string,
   known: ReadonlyMap<string, number>,
   first: boolean,
-): Assembly & { readonly labels: ReadonlyMap<string, number> } {
+): Assembly & {
+  readonly labels: ReadonlyMap<string, number>;
+  /** Whether an EQU uses a name that this pass did not know yet. */
+  readonly waiting: boolean;
+} {
   let origin = 0;
   let placed = false;
+  let waiting = false;
   const labels = new Map<string, number>(known);
   const definedAt = new Map<string, number>();
   const bytes: number[] = [];
@@ -99,6 +104,8 @@ function pass(
     (fallback?: number): Lookup =>
     (name) =>
       labels.get(name) ?? fallback ?? unknown(name);
+  const evaluated = (here: number) => (text: string) =>
+    evaluate(text, addressOr(), here);
   // FantAMS sizes DEFS in its first pass: only names defined above are known.
   const sizeOf: Lookup = (name) => {
     const value = labels.get(name);
@@ -109,7 +116,6 @@ function pass(
   for (const [index, rawLine] of source.split("\n").entries()) {
     const line = index + 1;
     const here = origin + bytes.length;
-    const evaluated = (text: string) => evaluate(text, addressOr(), here);
     let text = withoutComment(rawLine).trim();
     const label = /^([A-Z_]\w*):\s*(.*)$/i.exec(text);
     if (label) {
@@ -126,12 +132,16 @@ function pass(
     if (equ) {
       const name = equ[1] ?? "";
       if (reserved(name, line)) continue;
-      const value = read(evaluated, "EQU", equ[2] ?? "");
+      const value = read(evaluated(here), "EQU", equ[2] ?? "");
       // The constant keeps its sign: -1 is #FF in a byte and #FFFF in a word.
-      const signed =
+      const constant =
         typeof value === "number" ? (outOfRange(value, 16) ?? value) : value;
-      if (typeof signed === "number") define(name, signed, line);
-      else errors.push({ line, ...signed });
+      if (typeof constant === "number") {
+        define(name, constant, line);
+      } else {
+        errors.push({ line, ...constant });
+        waiting ||= constant.kind === "unknown-label";
+      }
       continue;
     }
     const org = /^org\s+(.*)$/i.exec(text);
@@ -139,7 +149,7 @@ function pass(
       if (placed) {
         errors.push({ line, kind: "misplaced-org" });
       } else {
-        const value = read(evaluated, "ORG", org[1] ?? "");
+        const value = read(evaluated(here), "ORG", org[1] ?? "");
         const address = typeof value === "number" ? toBits(value, 16) : value;
         if (typeof address === "number") origin = address;
         else errors.push({ line, ...address });
@@ -160,7 +170,7 @@ function pass(
       for (const value of encoded) bytes.push(value);
     }
   }
-  return { blocks: [{ address: origin, bytes }], errors, labels };
+  return { blocks: [{ address: origin, bytes }], errors, labels, waiting };
 }
 
 /** The number `reader` finds in `text`, or why there is none. */
@@ -188,16 +198,9 @@ function sized(
   return encode(line, address, addressOr(0), sizeOf);
 }
 
-/** The bytes each item of DEFB and DEFW stores, after its text in quotes. */
-const ITEM_SIZE = new Map([
-  ["DEFB", 1],
-  ["DEFW", 2],
-]);
-
 /**
  * The bytes of one instruction at `address`, or why there are none. The
- * operands of DEFS read names with `sizeOf`, the others with `addressOf`. In
- * DEFB and DEFW, `$` is the address of the item, as in FantAMS.
+ * operands of DEFS read names with `sizeOf`, the others with `addressOf`.
  */
 function encode(
   line: string,
@@ -207,17 +210,40 @@ function encode(
 ): number[] | Problem {
   const [word = "", rest = ""] = line.split(/\s+(.*)/);
   const mnemonic = word.toUpperCase();
+  const texts = rest === "" ? [] : splitOperands(rest);
+  const item = ITEMS.get(mnemonic);
+  if (item) return items(texts, item, address, addressOf);
   const lookup = mnemonic === "DEFS" ? sizeOf : addressOf;
   const operands: string[] = [];
-  let here = address;
-  for (const text of rest === "" ? [] : splitOperands(rest)) {
-    const operand = isText(text) ? text : resolve(text, lookup, here);
+  for (const text of texts) {
+    const operand = resolve(text, lookup, address);
     if (typeof operand === "object") return operand;
     operands.push(operand);
-    here += isText(text) ? text.length - 2 : (ITEM_SIZE.get(mnemonic) ?? 0);
   }
-  const data = DATA.get(mnemonic);
-  return data ? data(operands) : encodeInstruction(mnemonic, operands, address);
+  return mnemonic === "DEFS"
+    ? defs(operands)
+    : encodeInstruction(mnemonic, operands, address);
+}
+
+/**
+ * The bytes of DEFB or DEFW from `address`, item after item: as in FantAMS,
+ * `$` is the address of the item.
+ */
+function items(
+  texts: readonly string[],
+  item: (operand: string) => number[] | Problem,
+  address: number,
+  lookup: Lookup,
+): number[] | Problem {
+  const bytes: number[] = [];
+  for (const text of texts) {
+    const here = address + bytes.length;
+    const operand = isText(text) ? text : resolve(text, lookup, here);
+    const stored = typeof operand === "object" ? operand : item(operand);
+    if (!Array.isArray(stored)) return stored;
+    bytes.push(...stored);
+  }
+  return bytes;
 }
 
 /**
@@ -230,20 +256,20 @@ function resolve(
   lookup: Lookup,
   here: number,
 ): string | ExpressionProblem {
-  const trimmed = operand.trim();
-  const upper = trimmed.toUpperCase();
-  // After `(IX` or `(IY`, the displacement keeps its sign.
-  const displaced = DISPLACED.exec(upper)?.[2] !== undefined;
+  const upper = operand.toUpperCase();
+  const [, index, sign, displacement] = DISPLACED.exec(operand) ?? [];
+  const displaced = sign !== undefined;
+  // The displacement keeps its sign: (IX-1) is (IX+-1).
   const [before, text, after] = displaced
-    ? [upper.slice(0, 3), trimmed.slice(3, -1), ")"]
-    : enclosed(trimmed)
-      ? ["(", trimmed.slice(1, -1), ")"]
-      : ["", trimmed, ""];
+    ? [`(${index?.toUpperCase()}`, `${sign}${displacement}`, ")"]
+    : enclosed(operand)
+      ? ["(", operand.slice(1, -1), ")"]
+      : ["", operand, ""];
   const value = evaluate(text, lookup, here);
   if (value === undefined) return upper;
   if (typeof value === "object") return value;
-  const sign = displaced && value >= 0 ? "+" : "";
-  return `${before}${sign}${value}${after}`;
+  const plus = displaced && value >= 0 ? "+" : "";
+  return `${before}${plus}${value}${after}`;
 }
 
 /** Whether the bracket that opens `text` closes at its end: (5), not (2)+(3). */
@@ -297,34 +323,25 @@ function splitOperands(rest: string): string[] {
 /** A text in quotes, as DEFB takes it. */
 const isText = (operand: string) => /^(["']).*\1$/.test(operand);
 
-/** The bytes of DEFB: one per number, one per character of a text. */
-function defb(operands: readonly string[]): number[] | Problem {
-  const bytes: number[] = [];
-  for (const operand of operands) {
-    if (isText(operand)) {
-      for (const character of operand.slice(1, -1)) {
-        const code = character.codePointAt(0) ?? 0;
-        if (code > 127) return { kind: "unsupported-character", character };
-        bytes.push(code);
-      }
-      continue;
-    }
+/** The bytes of one item of DEFB: a number, or each character of a text. */
+function defb(operand: string): number[] | Problem {
+  if (!isText(operand)) {
     const value = read(byte, "DEFB", operand);
-    if (typeof value === "object") return value;
-    bytes.push(value);
+    return typeof value === "object" ? value : [value];
+  }
+  const bytes: number[] = [];
+  for (const character of operand.slice(1, -1)) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code > 127) return { kind: "unsupported-character", character };
+    bytes.push(code);
   }
   return bytes;
 }
 
-/** The bytes of DEFW: two per number, low byte first. */
-function defw(operands: readonly string[]): number[] | Problem {
-  const bytes: number[] = [];
-  for (const operand of operands) {
-    const value = read(word16, "DEFW", operand);
-    if (typeof value === "object") return value;
-    bytes.push(...littleEndian(value));
-  }
-  return bytes;
+/** The bytes of one item of DEFW: a number, low byte first. */
+function defw(operand: string): number[] | Problem {
+  const value = read(word16, "DEFW", operand);
+  return typeof value === "object" ? value : littleEndian(value);
 }
 
 /** The bytes of DEFS: a count of bytes, filled with 0 or the byte given. */
@@ -338,9 +355,8 @@ function defs(operands: readonly string[]): number[] | Problem {
   return new Array<number>(count).fill(fill);
 }
 
-/** The directives that store data, by mnemonic. */
-const DATA = new Map([
+/** The directives that store a list of items, by mnemonic. */
+const ITEMS = new Map([
   ["DEFB", defb],
   ["DEFW", defw],
-  ["DEFS", defs],
 ]);
