@@ -91,10 +91,7 @@ describe("machine", () => {
 
   it("names the registers and flags the last instruction changed", async () => {
     const machine = await machineRunning("ld a,5\nxor a\nhalt");
-    const changed = () => {
-      const { registers, flags } = machine.snapshot().changed;
-      return { registers: [...registers], flags: [...flags] };
-    };
+    const changed = () => machine.snapshot().changed;
 
     expect(changed()).toEqual({ registers: [], flags: [] });
 

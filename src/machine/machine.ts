@@ -23,6 +23,7 @@ const WORD_NAMES = [
   "sp",
   "pc",
 ] as const;
+const AF_SLOT = WORD_NAMES.indexOf("af");
 const HALTED_SLOT = 19;
 const SCREEN_START = 0x4000;
 /** The screen's width and height, in pixels. */
@@ -38,7 +39,7 @@ const FLAG_BITS = { S: 7, Z: 6, H: 4, PV: 2, N: 1, C: 0 } as const;
 
 export type Flags = Readonly<Record<keyof typeof FLAG_BITS, boolean>>;
 
-const FLAG_NAMES = Object.keys(FLAG_BITS) as (keyof Flags)[];
+export const FLAG_NAMES = Object.keys(FLAG_BITS) as readonly (keyof Flags)[];
 
 /** An instruction stored in memory, as the listing shows it. */
 export interface ListingLine {
@@ -49,8 +50,8 @@ export interface ListingLine {
 
 /** The registers and flags whose value differs, in the order of `Registers` and `Flags`. */
 export interface Changes {
-  readonly registers: ReadonlySet<keyof Registers>;
-  readonly flags: ReadonlySet<keyof Flags>;
+  readonly registers: readonly (keyof Registers)[];
+  readonly flags: readonly (keyof Flags)[];
 }
 
 export interface Snapshot {
@@ -92,11 +93,6 @@ const flagsOf = (af: number) =>
   Object.fromEntries(
     FLAG_NAMES.map((flag) => [flag, (af & (1 << FLAG_BITS[flag])) !== 0]),
   ) as Flags;
-
-const registersOf = (words: Uint16Array) =>
-  Object.fromEntries(
-    WORD_NAMES.map((name, i) => [name, words[i] ?? 0]),
-  ) as Registers;
 
 /**
  * The easyZ80 machine (ADR 0002) over cell80. The browser cannot compile more
@@ -170,7 +166,7 @@ export async function createMachine(
       memory.fill(0);
       for (const { address, bytes } of blocks) memory.set(bytes, address);
       state.fill(0);
-      state[WORD_NAMES.indexOf("af")] = 0xffff;
+      state[AF_SLOT] = 0xffff;
       state[WORD_NAMES.indexOf("sp")] = 0xffff;
       state[WORD_NAMES.indexOf("pc")] = blocks[0]?.address ?? 0;
       cpu.write_state();
@@ -196,19 +192,17 @@ export async function createMachine(
 
     snapshot() {
       cpu.read_state();
-      const registers = registersOf(state);
-      const previous = registersOf(before);
-      const flags = flagsOf(registers.af);
-      const previousFlags = flagsOf(previous.af);
+      const registers = Object.fromEntries(
+        WORD_NAMES.map((name, i) => [name, state[i] ?? 0]),
+      ) as Registers;
+      const flipped = registers.af ^ (before[AF_SLOT] ?? 0);
       return {
         registers,
-        flags,
+        flags: flagsOf(registers.af),
         changed: {
-          registers: new Set(
-            WORD_NAMES.filter((name) => registers[name] !== previous[name]),
-          ),
-          flags: new Set(
-            FLAG_NAMES.filter((flag) => flags[flag] !== previousFlags[flag]),
+          registers: WORD_NAMES.filter((_, i) => state[i] !== before[i]),
+          flags: FLAG_NAMES.filter(
+            (flag) => (flipped & (1 << FLAG_BITS[flag])) !== 0,
           ),
         },
         halted: state[HALTED_SLOT] !== 0,

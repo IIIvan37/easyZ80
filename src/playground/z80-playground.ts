@@ -1,7 +1,8 @@
 import { type Assembly, assemble } from "../assembler/assemble.ts";
 import {
+  type Changes,
   createMachine,
-  type Flags,
+  FLAG_NAMES,
   type Registers,
   SCREEN_SIZE,
 } from "../machine/machine.ts";
@@ -71,14 +72,7 @@ const REGISTERS = [
   "pc",
 ] as const satisfies readonly (keyof Registers)[];
 
-const FLAGS = [
-  "S",
-  "Z",
-  "H",
-  "PV",
-  "N",
-  "C",
-] as const satisfies readonly (keyof Flags)[];
+const NO_CHANGES: Changes = { registers: [], flags: [] };
 
 // easy6502's palette, so the colours match its tutorial.
 const PALETTE = [
@@ -142,13 +136,7 @@ function table(names: readonly string[]) {
   const show = (values: readonly CellValue[]) =>
     cells.forEach((cell, i) => {
       const { value = "", changed = false } = values[i] ?? {};
-      if (!changed) {
-        cell.textContent = value;
-        return;
-      }
-      const mark = document.createElement("mark");
-      mark.textContent = value;
-      cell.replaceChildren(mark);
+      cell.replaceChildren(changed ? mark(value) : value);
     });
   return { element, show };
 }
@@ -157,6 +145,12 @@ function box(className: string, ...children: HTMLElement[]) {
   const element = document.createElement("div");
   element.className = className;
   element.append(...children);
+  return element;
+}
+
+function mark(text: string) {
+  const element = document.createElement("mark");
+  element.textContent = text;
   return element;
 }
 
@@ -211,7 +205,9 @@ export function definePlayground({
       errors.setAttribute("role", "alert");
       errors.className = "z80-errors";
       const registers = table(REGISTERS.map((name) => name.toUpperCase()));
-      const flags = table(FLAGS.map((flag) => (flag === "PV" ? "P/V" : flag)));
+      const flags = table(
+        FLAG_NAMES.map((flag) => (flag === "PV" ? "P/V" : flag)),
+      );
 
       const listing = document.createElement("ol");
       listing.className = "z80-listing";
@@ -242,17 +238,18 @@ export function definePlayground({
         draw();
         const snapshot = machine.snapshot();
         // A mark that changes at each frame would only flicker.
-        const stopped = frameRequest === undefined;
+        const changed =
+          frameRequest === undefined ? snapshot.changed : NO_CHANGES;
         registers.show(
           REGISTERS.map((name) => ({
             value: hex(snapshot.registers[name], 4),
-            changed: stopped && snapshot.changed.registers.has(name),
+            changed: changed.registers.includes(name),
           })),
         );
         flags.show(
-          FLAGS.map((flag) => ({
+          FLAG_NAMES.map((flag) => ({
             value: snapshot.flags[flag] ? "1" : "0",
-            changed: stopped && snapshot.changed.flags.has(flag),
+            changed: changed.flags.includes(flag),
           })),
         );
         for (const { address, item } of lines) {
