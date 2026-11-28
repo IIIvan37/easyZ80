@@ -99,6 +99,8 @@ const PALETTE = [
   "#0088ff",
   "#bbbbbb",
 ];
+// The mask keeps the index in the palette: the fallback only satisfies the type checker.
+const colour = (index: number) => PALETTE[index & 0x0f] ?? "";
 
 /** Fast enough to draw, slow enough to watch. */
 const INSTRUCTIONS_PER_FRAME = 200;
@@ -217,7 +219,7 @@ export function definePlayground({
       const draw = () => {
         if (!context) return;
         machine.screen.forEach((pixel, i) => {
-          context.fillStyle = PALETTE[pixel & 0x0f] ?? PALETTE[0] ?? "";
+          context.fillStyle = colour(pixel);
           context.fillRect(i % SCREEN_SIZE, Math.floor(i / SCREEN_SIZE), 1, 1);
         });
       };
@@ -225,8 +227,8 @@ export function definePlayground({
       const render = () => {
         draw();
         screen.style.setProperty(
-          "--z80-screen-border",
-          PALETTE[machine.border] ?? PALETTE[0] ?? "",
+          "--z80-machine-border",
+          colour(machine.border),
         );
         const snapshot = machine.snapshot();
         registers.show(

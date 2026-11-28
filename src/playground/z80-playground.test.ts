@@ -27,6 +27,13 @@ function register(playground: HTMLElement, name: string) {
   return header?.nextElementSibling?.textContent;
 }
 
+/** The colour the page gives to the machine's border. */
+function border(playground: HTMLElement) {
+  return playground
+    .querySelector("canvas")
+    ?.style.getPropertyValue("--z80-machine-border");
+}
+
 function errors(playground: HTMLElement) {
   return [...playground.querySelectorAll("[role=alert] li")].map(
     (li) => li.textContent,
@@ -168,20 +175,44 @@ describe("<z80-playground>", () => {
     expect(register(playground, "AF")).toBe("#FFFF");
   });
 
-  it("paints the border in the colour written to port #FE, black again on reset", async () => {
+  it("paints the border in the colour written to port #FE", async () => {
     const playground = await mount("ld a,2\nout (#FE),a\nhalt");
-    const border = () =>
-      playground
-        .querySelector("canvas")
-        ?.style.getPropertyValue("--z80-screen-border");
-    expect(border()).toBe("#000000");
+    expect(border(playground)).toBe("#000000");
 
     button(playground, "Pas à pas").click();
     button(playground, "Pas à pas").click();
-    expect(border()).toBe("#880000");
+
+    expect(border(playground)).toBe("#880000");
+  });
+
+  it("paints the border black again on reset", async () => {
+    const playground = await mount("ld a,2\nout (#FE),a\nhalt");
+    button(playground, "Pas à pas").click();
+    button(playground, "Pas à pas").click();
 
     button(playground, "Remise à zéro").click();
-    expect(border()).toBe("#000000");
+
+    expect(border(playground)).toBe("#000000");
+  });
+
+  it("paints the border black again when the code changes", async () => {
+    const playground = await mount("ld a,2\nout (#FE),a\nhalt");
+    const view = await editorOf(playground);
+    button(playground, "Pas à pas").click();
+    button(playground, "Pas à pas").click();
+
+    view.dispatch({ changes: { from: 0, insert: "nop\n" } });
+
+    expect(border(playground)).toBe("#000000");
+  });
+
+  it("shows, step by step, that IN A,(#FD) reads the old A", async () => {
+    const playground = await mount("ld a,#12\nin a,(#FD)\nhalt");
+    button(playground, "Pas à pas").click();
+
+    button(playground, "Pas à pas").click();
+
+    expect(register(playground, "AF")).toMatch(/^#12/);
   });
 
   it("does not run a program until its errors are fixed", async () => {

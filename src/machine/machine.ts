@@ -27,10 +27,11 @@ const HALTED_SLOT = 19;
 const SCREEN_START = 0x4000;
 /** The screen's width and height, in pixels. */
 export const SCREEN_SIZE = 32;
-/** IN reads a random byte, OUT sets the border colour. */
+/** IN reads a random byte. */
 const RANDOM_PORT = 0xfe;
-const BORDER_PORT = 0xfe;
-/** IN reads the high byte of the port address. */
+/** OUT sets the border colour: the same port as RANDOM_PORT (ADR 0006). */
+const BORDER_PORT = RANDOM_PORT;
+/** IN reads the high byte of the port address (ADR 0006). */
 const ECHO_PORT = 0xfd;
 const KEY_PORT = 0xff;
 const STATE_LENGTH = 20;
@@ -100,7 +101,8 @@ export async function createMachine(
   const module = await WebAssembly.compile(wasm);
   let key = 0;
   let border = 0;
-  // The ports are decoded on the low byte only: IN A,(n) puts A on the high byte (ADR 0002).
+  // IN and OUT decode the port on its low byte only: IN A,(n) puts A on the
+  // high byte (ADR 0002, ADR 0006).
   const io_in = (port: number) => {
     switch (port & 0xff) {
       case RANDOM_PORT:

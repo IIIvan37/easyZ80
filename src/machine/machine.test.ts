@@ -67,11 +67,11 @@ describe("machine", () => {
   });
 
   it.each([
-    "ld a,#F2\nout (#FE),a\nhalt",
-    "ld bc,#12FE\nld a,#F2\nout (c),a\nhalt",
+    ["OUT (n),A", "ld a,#F2\nout (#FE),a\nhalt"],
+    ["OUT (C),A", "ld bc,#12FE\nld a,#F2\nout (c),a\nhalt"],
   ])(
     "takes the border colour from the low 4 bits written to port #FE: %s",
-    async (source) => {
+    async (_, source) => {
       const machine = await machineRunning(source);
 
       machine.run(10);
