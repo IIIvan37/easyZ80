@@ -224,6 +224,10 @@ export function definePlayground({
 
       const render = () => {
         draw();
+        screen.style.setProperty(
+          "--z80-screen-border",
+          PALETTE[machine.border] ?? PALETTE[0] ?? "",
+        );
         const snapshot = machine.snapshot();
         registers.show(
           REGISTERS.map((name) => hex(snapshot.registers[name], 4)),

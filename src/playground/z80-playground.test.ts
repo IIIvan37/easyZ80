@@ -168,6 +168,22 @@ describe("<z80-playground>", () => {
     expect(register(playground, "AF")).toBe("#FFFF");
   });
 
+  it("paints the border in the colour written to port #FE, black again on reset", async () => {
+    const playground = await mount("ld a,2\nout (#FE),a\nhalt");
+    const border = () =>
+      playground
+        .querySelector("canvas")
+        ?.style.getPropertyValue("--z80-screen-border");
+    expect(border()).toBe("#000000");
+
+    button(playground, "Pas à pas").click();
+    button(playground, "Pas à pas").click();
+    expect(border()).toBe("#880000");
+
+    button(playground, "Remise à zéro").click();
+    expect(border()).toBe("#000000");
+  });
+
   it("does not run a program until its errors are fixed", async () => {
     const playground = await mount("ld a,5\nmov a,b\nhalt");
     const view = await editorOf(playground);

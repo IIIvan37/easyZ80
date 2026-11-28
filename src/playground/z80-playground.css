@@ -29,19 +29,19 @@ z80-playground .z80-toolbar {
 
 z80-playground .z80-machine {
   display: grid;
-  grid-template-columns: 256px auto 1fr;
+  grid-template-columns: 288px auto 1fr;
   gap: 1rem;
   align-items: start;
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-size: 0.875rem;
 }
 
-/* One beginner's pixel per 8 screen pixels, kept sharp. */
+/* One beginner's pixel per 8 screen pixels, kept sharp; the border is 2 of them. */
 z80-playground canvas {
   width: 256px;
   aspect-ratio: 1;
   image-rendering: pixelated;
-  border: 1px solid var(--z80-border);
+  border: 16px solid var(--z80-screen-border, #000);
   background: #000;
 }
 
@@ -70,7 +70,7 @@ z80-playground .z80-listing {
   margin: 0;
   padding: 0;
   list-style: none;
-  max-height: 256px;
+  max-height: 288px;
   overflow: auto;
 }
 

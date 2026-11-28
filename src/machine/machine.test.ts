@@ -66,6 +66,49 @@ describe("machine", () => {
     expect(bc).toBe(65 * 256 + 0);
   });
 
+  it.each([
+    "ld a,#F2\nout (#FE),a\nhalt",
+    "ld bc,#12FE\nld a,#F2\nout (c),a\nhalt",
+  ])(
+    "takes the border colour from the low 4 bits written to port #FE: %s",
+    async (source) => {
+      const machine = await machineRunning(source);
+
+      machine.run(10);
+
+      expect(machine.border).toBe(2);
+    },
+  );
+
+  it("starts each load with a black border", async () => {
+    const source = "ld a,5\nout (#FE),a\nhalt";
+    const machine = await machineRunning(source);
+    machine.run(10);
+
+    machine.load(assemble(source).blocks);
+
+    expect(machine.border).toBe(0);
+  });
+
+  it("ignores a byte written to port #FD", async () => {
+    const machine = await machineRunning("ld a,5\nout (#FD),a\nhalt");
+
+    machine.run(10);
+
+    expect(machine.border).toBe(0);
+  });
+
+  it("reads from port #FD the high byte of the port address", async () => {
+    const machine = await machineRunning(
+      "ld a,#12\nin a,(#FD)\nld bc,#34FD\nin e,(c)\nhalt",
+    );
+
+    machine.run(10);
+
+    const { af, de } = machine.snapshot().registers;
+    expect([af >> 8, de & 0xff]).toEqual([0x12, 0x34]);
+  });
+
   it("counts the instructions run and stops stepping once halted", async () => {
     const machine = await machineRunning("nop\nhalt");
 
