@@ -1,10 +1,13 @@
 import { MEMORY_SIZE } from "../cpu/cell80.ts";
+import { type ExpressionProblem, evaluate, type Lookup } from "./expression.ts";
 import {
   byte,
   encodeInstruction,
   type InstructionProblem,
-  isRegister,
   littleEndian,
+  number,
+  outOfRange,
+  size,
   word16,
 } from "./instructions.ts";
 import { isReservedWord } from "./reserved-words.ts";
@@ -18,9 +21,8 @@ export interface Block {
 /** Why a line gives no bytes, as a code with data (ADR 0005). */
 export type Problem =
   | InstructionProblem
+  | ExpressionProblem
   | { readonly kind: "misplaced-org" }
-  | { readonly kind: "unknown-label"; readonly label: string }
-  | { readonly kind: "size-defined-later"; readonly label: string }
   | { readonly kind: "reserved-word"; readonly label: string }
   | { readonly kind: "past-end-of-memory" }
   | { readonly kind: "unsupported-character"; readonly character: string }
@@ -38,10 +40,10 @@ export interface Assembly {
   readonly errors: readonly AssemblyError[];
 }
 
-/** The value of a name, or why the line cannot use it. */
-type Lookup = (name: string) => number | Problem;
-
-const unknown = (label: string): Problem => ({ kind: "unknown-label", label });
+const unknown = (label: string): ExpressionProblem => ({
+  kind: "unknown-label",
+  label,
+});
 
 export function assemble(source: string): Assembly {
   const { labels } = pass(source, undefined);
@@ -115,9 +117,17 @@ function pass(
     if (equ) {
       const name = equ[1] ?? "";
       if (reserved(name, line)) continue;
-      const value = read(word16, "EQU", (equ[2] ?? "").toUpperCase());
-      if (typeof value === "number") define(name, value, line);
-      else errors.push({ line, ...value });
+      // The constant keeps its sign: -1 is #FF in a byte and #FFFF in a word.
+      const text = resolve(equ[2] ?? "", addressOr(), here);
+      const value = typeof text === "string" ? number(text) : text;
+      const problem =
+        value === undefined
+          ? { kind: "wrong-operands" as const, mnemonic: "EQU" }
+          : typeof value === "number"
+            ? outOfRange(value, 16)
+            : value;
+      if (problem) errors.push({ line, ...problem });
+      else define(name, value as number, line);
       continue;
     }
     const org = /^org\s+(.*)$/i.exec(text);
@@ -125,7 +135,9 @@ function pass(
       if (placed) {
         errors.push({ line, kind: "misplaced-org" });
       } else {
-        const address = read(word16, "ORG", (org[1] ?? "").toUpperCase());
+        const text = resolve(org[1] ?? "", addressOr(), here);
+        const address =
+          typeof text === "string" ? read(word16, "ORG", text) : text;
         if (typeof address === "number") origin = address;
         else errors.push({ line, ...address });
       }
@@ -189,7 +201,7 @@ function encode(
   const lookup = mnemonic === "DEFS" ? sizeOf : addressOf;
   const operands: string[] = [];
   for (const text of rest === "" ? [] : splitOperands(rest)) {
-    const operand = isText(text) ? text : resolve(text, lookup);
+    const operand = isText(text) ? text : resolve(text, lookup, address);
     if (typeof operand === "object") return operand;
     operands.push(operand);
   }
@@ -198,20 +210,38 @@ function encode(
 }
 
 /**
- * `operand`, upper-cased, with a label alone or in brackets replaced by its value.
- * When the label cannot be used, the problem names it as the line writes it.
+ * `operand`, upper-cased, with each expression replaced by its value in
+ * decimal: the whole operand, the inside of its brackets, or the displacement
+ * of IX or IY. An operand that is no expression, like a register, stays as it is.
  */
-function resolve(operand: string, lookup: Lookup): string | Problem {
-  const upper = operand.toUpperCase();
-  const [, open = "", written = "", close = ""] =
-    /^(\(?)([A-Z_]\w*)(\)?)$/i.exec(operand) ?? [];
-  const name = written.toUpperCase();
-  if (name === "" || isRegister(name) || open.length !== close.length)
-    return upper;
-  const value = lookup(name);
-  if (typeof value === "object")
-    return "label" in value ? { ...value, label: written } : value;
-  return `${open}#${value.toString(16).toUpperCase()}${close}`;
+function resolve(
+  operand: string,
+  lookup: Lookup,
+  here: number,
+): string | ExpressionProblem {
+  const upper = operand.trim().toUpperCase();
+  const displaced = /^\((I[XY])\s*([+-].*)\)$/i.exec(operand.trim());
+  const [before, text, after] = displaced
+    ? [`(${displaced[1]?.toUpperCase()}`, displaced[2] ?? "", ")"]
+    : inBrackets(operand.trim())
+      ? ["(", operand.trim().slice(1, -1), ")"]
+      : ["", operand, ""];
+  const value = evaluate(text, lookup, here);
+  if (value === undefined) return upper;
+  if (typeof value === "object") return value;
+  const sign = displaced && value >= 0 ? "+" : "";
+  return `${before}${sign}${value}${after}`;
+}
+
+/** Whether the bracket that opens `text` closes at its end: (5), not (2)+(3). */
+function inBrackets(text: string): boolean {
+  if (!text.startsWith("(")) return false;
+  let depth = 0;
+  for (const [i, char] of [...text].entries()) {
+    if (char === "(") depth++;
+    else if (char === ")" && --depth === 0) return i === text.length - 1;
+  }
+  return false;
 }
 
 /**
@@ -288,7 +318,7 @@ function defw(operands: readonly string[]): number[] | Problem {
 function defs(operands: readonly string[]): number[] | Problem {
   const [countText = "", fillText = "0", ...extra] = operands;
   if (extra.length > 0) return { kind: "wrong-operands", mnemonic: "DEFS" };
-  const count = read(word16, "DEFS", countText);
+  const count = read(size, "DEFS", countText);
   if (typeof count === "object") return count;
   const fill = read(byte, "DEFS", fillText);
   if (typeof fill === "object") return fill;

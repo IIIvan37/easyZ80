@@ -85,7 +85,7 @@ describe("assemble, mistakes of a beginner", () => {
   });
 
   it("rejects an org without an address", () => {
-    expectError(" org hello\n", {
+    expectError(" org a\n", {
       line: 1,
       kind: "wrong-operands",
       mnemonic: "ORG",
@@ -220,6 +220,48 @@ describe("assemble, mistakes of a beginner", () => {
     expect(assemble(" org #FFFF\n nop\nafter:\n").errors).toEqual([
       { line: 3, kind: "past-end-of-memory" },
     ]);
+  });
+
+  it.each<[string, AssemblyError]>([
+    [
+      " ld a,-129\n",
+      { line: 1, kind: "number-too-small", value: -129, bits: 8 },
+    ],
+    [
+      " ld hl,-32769\n",
+      { line: 1, kind: "number-too-small", value: -32769, bits: 16 },
+    ],
+    [" ld a,255+1\n", { line: 1, kind: "number-too-big", value: 256, bits: 8 }],
+    [" ld a,1/0\n", { line: 1, kind: "division-by-zero" }],
+    ["half equ 1/0\n", { line: 1, kind: "division-by-zero" }],
+    [" ld a,missing+1\n", { line: 1, kind: "unknown-label", label: "missing" }],
+    [
+      " ld (ix+129-1),a\n",
+      { line: 1, kind: "displacement-out-of-range", displacement: 128 },
+    ],
+    [
+      " defs here+1\nhere:\n",
+      { line: 1, kind: "size-defined-later", label: "here" },
+    ],
+  ])("rejects an expression whose value does not fit: %s", (source, error) => {
+    expectError(source, error);
+  });
+
+  // FantAMS accepts $FF and modulo with %: the tutorial writes #FF and has no modulo.
+  it.each([
+    [" ld a,1+\n", "LD"],
+    [" ld a,(1+2\n", "LD"],
+    [" ld a,%102\n", "LD"],
+    [" ld a,$ff\n", "LD"],
+    [" ld a,7%2\n", "LD"],
+    [" ld a,b+1\n", "LD"],
+    [" ld a,5 5\n", "LD"],
+    [" bit -1,a\n", "BIT"],
+    [" rst -8\n", "RST"],
+    [" im -1\n", "IM"],
+    [" defs -1\n", "DEFS"],
+  ])("rejects an expression it cannot read: %s", (source, mnemonic) => {
+    expectError(source, { line: 1, kind: "wrong-operands", mnemonic });
   });
 
   it("keeps the last byte of memory", () => {

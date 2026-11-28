@@ -112,3 +112,90 @@ describe("assemble, compared with FantAMS", () => {
     );
   });
 });
+
+describe("assemble numbers and expressions, compared with FantAMS", () => {
+  // A byte takes -128 to 255, a word -32768 to 65535: -1 is #FF or #FFFF.
+  it("reads negative numbers in two's complement", async () => {
+    await expectSameBytesAsFantams(
+      " ld a,-1\n ld hl,-1\n defb -1,-128\n defw -2\n ld a,-#10\n ld hl,-32768\n",
+    );
+  });
+
+  it("reads binary numbers after %", async () => {
+    await expectSameBytesAsFantams(
+      " ld a,%1010\n ld hl,%1111000011110000\n ld a,-%1\n",
+    );
+  });
+
+  it("reads $ as the address of the instruction", async () => {
+    await expectSameBytesAsFantams(
+      " org #8000\n jp $\n ld hl,$+3\n jr $\n defw $\n",
+    );
+  });
+
+  // Brackets around the whole operand read memory: (5) is an address, (2+3)*4 a number.
+  it("computes + - * / with their precedence and brackets", async () => {
+    await expectSameBytesAsFantams(
+      [
+        " ld a,2+3*4",
+        " ld a,10-3-2",
+        " ld a,(2+3)*4",
+        " ld a,(5)",
+        " ld a,(2+3)",
+        " ld a,(2)+(3)",
+        " ld a,17/5",
+        " ld a,-7/2",
+        " ld a,2*-3",
+        " ld a,+5",
+        " ld a,256-1",
+        " out (#FE+0),a",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("computes with labels and constants, before or after their definition", async () => {
+    await expectSameBytesAsFantams(
+      [
+        " org #8000",
+        "screen equ #4000",
+        " ld (screen+32*2+3),a",
+        "ten equ 5*2",
+        " ld a,ten",
+        "minus equ -1",
+        " ld a,minus",
+        " ld hl,minus",
+        " ld hl,table+1",
+        " jr done-1",
+        " nop",
+        "done: halt",
+        "table: defb later-1,2",
+        "later equ 3",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("computes the displacement of IX and IY", async () => {
+    await expectSameBytesAsFantams(
+      [
+        "fwd equ 2",
+        " ld (ix+fwd),a",
+        " ld (ix-fwd),a",
+        " ld (ix+1+1),a",
+        " ld (iy + 3*2),a",
+        " ld (ix+-1),a",
+        " ld (ix-128),a",
+        " ld (ix+later),a",
+        "later equ 3",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  it("sizes defs with an expression", async () => {
+    await expectSameBytesAsFantams(
+      " org #8000\nwidth equ 4\n defs $-#8000+2\n defs width*2,#AA\n",
+    );
+  });
+});
