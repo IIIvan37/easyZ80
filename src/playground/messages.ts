@@ -13,6 +13,11 @@ const fr: Sentences = {
     bits === 8
       ? `${value} ne tient pas dans un octet, qui va de 0 à 255.`
       : `${value} ne tient pas sur 16 bits, qui vont de 0 à 65535.`,
+  "number-too-small": ({ value, bits }) =>
+    bits === 8
+      ? `${value} ne tient pas dans un octet : un nombre négatif descend au plus à -128.`
+      : `${value} ne tient pas sur 16 bits : un nombre négatif descend au plus à -32768.`,
+  "division-by-zero": () => "Une division par zéro n'a pas de résultat.",
   "unknown-mnemonic": ({ mnemonic }) =>
     `${mnemonic} n'est pas une instruction du Z80.`,
   "wrong-operands": ({ mnemonic }) =>
@@ -22,7 +27,7 @@ const fr: Sentences = {
   "jump-too-far": ({ distance }) =>
     `La cible est à ${distance} octets : JR et DJNZ vont de -128 à 127. JP va partout.`,
   "displacement-out-of-range": ({ displacement }) =>
-    `Le décalage ${displacement} sort de -128 à 127.`,
+    `Le déplacement ${displacement} sort de -128 à 127.`,
   "misplaced-org": () =>
     "org vient une seule fois, avant la première instruction ou donnée.",
   "unknown-label": ({ label }) => `Le label ${label} n'est défini nulle part.`,
@@ -43,6 +48,11 @@ const en: Sentences = {
     bits === 8
       ? `${value} does not fit in a byte, which holds 0 to 255.`
       : `${value} does not fit in 16 bits, which hold 0 to 65535.`,
+  "number-too-small": ({ value, bits }) =>
+    bits === 8
+      ? `${value} does not fit in a byte: a negative number goes down to -128 at most.`
+      : `${value} does not fit in 16 bits: a negative number goes down to -32768 at most.`,
+  "division-by-zero": () => "A division by zero has no result.",
   "unknown-mnemonic": ({ mnemonic }) => `${mnemonic} is not a Z80 instruction.`,
   "wrong-operands": ({ mnemonic }) =>
     `${mnemonic} does not take these operands.`,

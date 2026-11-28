@@ -4,6 +4,10 @@ z80-playground {
   --z80-current: light-dark(#fff3b0, #4a4220);
   --z80-changed: light-dark(#cfe6ff, #1f3d5c);
   --z80-error: light-dark(#b00020, #ff8a80);
+  /* One beginner's pixel per 8 screen pixels; the machine's border is 2 of them. */
+  --z80-screen: 256px;
+  --z80-screen-edge: 16px;
+  --z80-screen-box: calc(var(--z80-screen) + 2 * var(--z80-screen-edge));
   display: block;
   margin: 1.5rem 0;
   color-scheme: light dark;
@@ -30,19 +34,21 @@ z80-playground .z80-toolbar {
 
 z80-playground .z80-machine {
   display: grid;
-  grid-template-columns: 256px auto 1fr;
+  grid-template-columns: var(--z80-screen-box) auto 1fr;
   gap: 1rem;
   align-items: start;
   font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
   font-size: 0.875rem;
 }
 
-/* One beginner's pixel per 8 screen pixels, kept sharp. */
+/* content-box: a host page in border-box would take the border out of the screen.
+   min(): on a narrow page, the screen shrinks so that its border stays inside. */
 z80-playground canvas {
-  width: 256px;
+  box-sizing: content-box;
+  width: min(var(--z80-screen), 100% - 2 * var(--z80-screen-edge));
   aspect-ratio: 1;
   image-rendering: pixelated;
-  border: 1px solid var(--z80-border);
+  border: var(--z80-screen-edge) solid #000;
   background: #000;
 }
 
@@ -77,7 +83,7 @@ z80-playground .z80-listing {
   margin: 0;
   padding: 0;
   list-style: none;
-  max-height: 256px;
+  max-height: var(--z80-screen-box);
   overflow: auto;
 }
 

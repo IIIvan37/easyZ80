@@ -93,6 +93,23 @@ const PALETTE = [
   "#0088ff",
   "#bbbbbb",
 ];
+// The mask keeps the index in the palette: the fallback only satisfies the type checker.
+const colour = (index: number) => PALETTE[index & 0x0f] ?? "";
+
+/**
+ * The keys that scroll the page. Port #FF never sees them (ADR 0002), but the
+ * screen keeps them while it has the focus.
+ */
+const SCROLL_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+]);
 
 /** Fast enough to draw, slow enough to watch. */
 const INSTRUCTIONS_PER_FRAME = 200;
@@ -219,14 +236,15 @@ export function definePlayground({
       screen.tabIndex = 0;
       screen.addEventListener("keydown", (event) => {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (machine.pressKey(event.key)) event.preventDefault();
+        if (machine.pressKey(event.key) || SCROLL_KEYS.has(event.key))
+          event.preventDefault();
       });
       // happy-dom has no 2D context: the screen is then left blank.
       const context = screen.getContext("2d");
       const draw = () => {
         if (!context) return;
         machine.screen.forEach((pixel, i) => {
-          context.fillStyle = PALETTE[pixel & 0x0f] ?? PALETTE[0] ?? "";
+          context.fillStyle = colour(pixel);
           context.fillRect(i % SCREEN_SIZE, Math.floor(i / SCREEN_SIZE), 1, 1);
         });
       };
@@ -236,6 +254,7 @@ export function definePlayground({
 
       const render = () => {
         draw();
+        screen.style.borderColor = colour(machine.border);
         const snapshot = machine.snapshot();
         // A mark that changes at each frame would only flicker.
         const changed =
@@ -286,7 +305,7 @@ export function definePlayground({
         frameRequest = requestAnimationFrame(frame);
         drawAs(play, "pause");
         // Clicking the button focused it: the keys of a running program go to the screen.
-        screen.focus();
+        screen.focus({ preventScroll: true });
       });
       const reset = button("reset", () => {
         stop();

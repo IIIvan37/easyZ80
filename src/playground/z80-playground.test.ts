@@ -56,6 +56,25 @@ function stubFrames() {
   };
 }
 
+/** The colour the page gives to the machine's border. */
+function border(playground: HTMLElement) {
+  return playground.querySelector("canvas")?.style.borderColor;
+}
+
+/** A playground whose program has just written colour 2 to port #FE. */
+async function redBorder() {
+  const playground = await mount("ld a,2\nout (#FE),a\nhalt");
+  button(playground, "Pas à pas").click();
+  button(playground, "Pas à pas").click();
+  return playground;
+}
+
+function screenOf(playground: HTMLElement) {
+  const screen = playground.querySelector("canvas");
+  if (!screen) throw new Error("No screen");
+  return screen;
+}
+
 function errors(playground: HTMLElement) {
   return [...playground.querySelectorAll("[role=alert] li")].map(
     (li) => li.textContent,
@@ -220,6 +239,39 @@ describe("<z80-playground>", () => {
     expect(marked(playground)).toEqual([]);
   });
 
+  it("paints the border black until a program writes to port #FE", async () => {
+    const black = await mount("halt");
+    expect(border(black)).toBe("#000000");
+
+    expect(border(await redBorder())).toBe("#880000");
+  });
+
+  it("paints the border black again on reset", async () => {
+    const playground = await redBorder();
+
+    button(playground, "Remise à zéro").click();
+
+    expect(border(playground)).toBe("#000000");
+  });
+
+  it("paints the border black again when the code changes", async () => {
+    const playground = await redBorder();
+    const view = await editorOf(playground);
+
+    view.dispatch({ changes: { from: 0, insert: "nop\n" } });
+
+    expect(border(playground)).toBe("#000000");
+  });
+
+  it("shows, step by step, that IN A,(#FD) reads the old A", async () => {
+    const playground = await mount("ld a,#12\nin a,(#FD)\nhalt");
+    button(playground, "Pas à pas").click();
+
+    button(playground, "Pas à pas").click();
+
+    expect(register(playground, "AF")).toMatch(/^#12/);
+  });
+
   it("does not run a program until its errors are fixed", async () => {
     const playground = await mount("ld a,5\nmov a,b\nhalt");
     const view = await editorOf(playground);
@@ -250,10 +302,10 @@ describe("<z80-playground>", () => {
 
   it("gives a key pressed on the screen to port #FF", async () => {
     const playground = await mount("in a,(#FF)\nhalt");
-    const screen = playground.querySelector("canvas");
-    expect([screen?.width, screen?.height]).toEqual([32, 32]);
+    const screen = screenOf(playground);
+    expect([screen.width, screen.height]).toEqual([32, 32]);
 
-    screen?.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
+    screen.dispatchEvent(new KeyboardEvent("keydown", { key: "a" }));
     button(playground, "Pas à pas").click();
 
     expect(register(playground, "AF")).toBe("#41FF");
@@ -262,20 +314,46 @@ describe("<z80-playground>", () => {
   it("hands the keyboard to the screen when the program starts", async () => {
     const playground = await mount("loop: in a,(#FF)\njr loop");
     const run = button(playground, "Lancer");
+    const screen = screenOf(playground);
+    const focus = vi.spyOn(screen, "focus");
 
     // A real click focuses the button first: the keys would go to it.
     run.focus();
     run.click();
 
-    expect(document.activeElement).toBe(playground.querySelector("canvas"));
+    expect(document.activeElement).toBe(screen);
+    // The page stays where the reader left it. happy-dom does not scroll:
+    // the test can only check what the screen asks for.
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
+
+  it.each([
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "PageUp",
+    "PageDown",
+    "Home",
+    "End",
+  ])(
+    "keeps %s from scrolling the page while the screen has the focus",
+    async (key) => {
+      const playground = await mount("halt");
+      const press = new KeyboardEvent("keydown", { key, cancelable: true });
+
+      screenOf(playground).dispatchEvent(press);
+
+      expect(press.defaultPrevented).toBe(true);
+    },
+  );
 
   it("gives port #FF only the keys of ASCII", async () => {
     const playground = await mount("in a,(#FF)\nhalt");
 
-    playground
-      .querySelector("canvas")
-      ?.dispatchEvent(new KeyboardEvent("keydown", { key: "é" }));
+    screenOf(playground).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "é" }),
+    );
     button(playground, "Pas à pas").click();
 
     expect(register(playground, "AF")).toBe("#00FF");

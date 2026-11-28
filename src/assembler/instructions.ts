@@ -4,7 +4,7 @@ export type InstructionProblem =
   | { readonly kind: "unknown-mnemonic"; readonly mnemonic: string }
   | { readonly kind: "ix-and-iy-together" }
   | {
-      readonly kind: "number-too-big";
+      readonly kind: "number-too-big" | "number-too-small";
       readonly value: number;
       readonly bits: 8 | 16;
     }
@@ -14,7 +14,10 @@ export type InstructionProblem =
       readonly displacement: number;
     };
 
-type TooBig = Extract<InstructionProblem, { kind: "number-too-big" }>;
+type OutOfRange = Extract<
+  InstructionProblem,
+  { kind: "number-too-big" | "number-too-small" }
+>;
 type TooFar = Extract<InstructionProblem, { kind: "jump-too-far" }>;
 
 /**
@@ -22,7 +25,7 @@ type TooFar = Extract<InstructionProblem, { kind: "jump-too-far" }>;
  * returns the value an encoding needs, or undefined when it does not fit. A
  * number out of range returns why, so the beginner learns it is the number.
  */
-type Operand = (text: string) => number | TooBig | undefined;
+type Operand = (text: string) => number | OutOfRange | undefined;
 
 interface Form {
   readonly mnemonic: string;
@@ -48,6 +51,8 @@ const is = (name: string): Operand => among([name]);
 
 /** The 8-bit registers, in the order of their code in an opcode; (HL) is 6. */
 const r = among(["B", "C", "D", "E", "H", "L", "(HL)", "A"]);
+/** The 8-bit registers without (HL): the forms where (HL) would mean another instruction. */
+const r8 = among(["B", "C", "D", "E", "H", "L", undefined, "A"]);
 /** The register pairs of LD, INC, DEC and ADD. */
 const rp = among(["BC", "DE", "HL", "SP"]);
 /** The register pairs of PUSH and POP. */
@@ -86,24 +91,49 @@ const REGISTER_NAMES = new Set([
 /** A register or a condition: a name that is never a label. */
 export const isRegister = (text: string) => REGISTER_NAMES.has(text);
 
-/** A number written in decimal, or in hexadecimal after `#`. */
-export function number(text: string): number | undefined {
-  if (REGISTER_NAMES.has(text)) return undefined;
-  if (/^#[0-9A-F]+$/.test(text)) return Number.parseInt(text.slice(1), 16);
-  if (/^\d+$/.test(text)) return Number(text);
+/**
+ * A number in decimal, never negative. `resolve` in assemble.ts writes the
+ * value of each expression so, and the sign of a displacement apart.
+ */
+function number(text: string): number | undefined {
+  return /^\d+$/.test(text) ? Number(text) : undefined;
+}
+
+/**
+ * Why `n` does not fit in `bits` bits, if it does not. Like FantAMS, a byte
+ * takes -128 to 255; a word takes -32768 to 65535, where FantAMS wraps silently.
+ */
+export function outOfRange(n: number, bits: 8 | 16): OutOfRange | undefined {
+  if (n >= 2 ** bits) return { kind: "number-too-big", value: n, bits };
+  if (n < -(2 ** (bits - 1)))
+    return { kind: "number-too-small", value: n, bits };
   return undefined;
 }
 
-/** A number that fits in `bits` bits. */
+/** `n` in `bits` bits, a negative one in two's complement, or why it does not fit. */
+export const toBits = (n: number, bits: 8 | 16): number | OutOfRange =>
+  outOfRange(n, bits) ?? n & (2 ** bits - 1);
+
+/** A number that fits in `bits` bits: the only reader of a negative number. */
 const fitting =
   (bits: 8 | 16): Operand =>
   (text) => {
-    const n = number(text);
-    if (n === undefined) return undefined;
-    return n < 2 ** bits ? n : { kind: "number-too-big", value: n, bits };
+    const minus = text.startsWith("-");
+    const n = number(minus ? text.slice(1) : text);
+    return n === undefined ? undefined : toBits(minus ? -n : n, bits);
   };
 export const byte = fitting(8);
 export const word16 = fitting(16);
+
+/** A number, never negative, that fits in `bits` bits. */
+const unsigned =
+  (bits: 8 | 16): Operand =>
+  (text) => {
+    const n = number(text);
+    return n === undefined ? undefined : (outOfRange(n, bits) ?? n);
+  };
+/** A count of bytes, for DEFS. */
+export const byteCount = unsigned(16);
 
 /** What `inner` reads, written in brackets. */
 const inBrackets =
@@ -197,9 +227,6 @@ const bitForms = (["BIT", "RES", "SET"] as const).map(
   }),
 );
 
-/** The 8-bit registers that IN r,(C) and OUT (C),r accept: not (HL). */
-const rIo = among(["B", "C", "D", "E", "H", "L", undefined, "A"]);
-
 const ed = (mnemonic: string, opcode: number) => alone(mnemonic, 0xed, opcode);
 const edForms: Form[] = [
   ed("NEG", 0x44),
@@ -258,12 +285,12 @@ const edForms: Form[] = [
   },
   {
     mnemonic: "IN",
-    operands: [rIo, is("(C)")],
+    operands: [r8, is("(C)")],
     encode: ([d = 0]) => [0xed, 0x40 | (d << 3)],
   },
   {
     mnemonic: "OUT",
-    operands: [is("(C)"), rIo],
+    operands: [is("(C)"), r8],
     encode: ([, s = 0]) => [0xed, 0x41 | (s << 3)],
   },
 ];
@@ -291,11 +318,17 @@ const FORMS: readonly Form[] = [
   { mnemonic: "LD", operands: [is("A"), is("(BC)")], encode: () => [0x0a] },
   { mnemonic: "LD", operands: [is("A"), is("(DE)")], encode: () => [0x1a] },
   { mnemonic: "LD", operands: [is("SP"), is("HL")], encode: () => [0xf9] },
-  {
-    mnemonic: "LD",
-    operands: [r, r],
-    encode: ([d = 0, s = 0]) => [0x40 | (d << 3) | s],
-  },
+  // (HL),(HL) would be 0x76, the opcode of HALT: one side at least is a register.
+  ...[
+    [r8, r],
+    [r, r8],
+  ].map(
+    (operands): Form => ({
+      mnemonic: "LD",
+      operands,
+      encode: ([d = 0, s = 0]) => [0x40 | (d << 3) | s],
+    }),
+  ),
   {
     mnemonic: "LD",
     operands: [r, byte],
@@ -415,9 +448,9 @@ function encodeForm(
       if (Array.isArray(bytes)) return bytes;
       problem ??= bytes;
     } else if (problem === undefined) {
-      const tooBig = values.find((value) => typeof value === "object");
-      if (tooBig && values.every((value) => value !== undefined))
-        problem = tooBig;
+      const outside = values.find((value) => typeof value === "object");
+      if (outside && values.every((value) => value !== undefined))
+        problem = outside;
     }
   }
   return problem ?? { kind: "wrong-operands", mnemonic };
@@ -429,7 +462,7 @@ export const isMnemonic = (text: string) => MNEMONICS.has(text);
 
 const INDEX_PREFIX = { IX: 0xdd, IY: 0xfd } as const;
 // `(IX+52)`, `(IY-16)`, `(IX)`; the displacement is a number of the source.
-const DISPLACED = /^\((I[XY])(?:\s*([+-])\s*(.+))?\)$/;
+export const DISPLACED = /^\((I[XY])(?:\s*([+-])\s*(.+))?\)$/i;
 
 /**
  * The bytes of one instruction at `address`, operands upper-cased and trimmed,
@@ -459,8 +492,9 @@ export function encodeInstruction(
     const displaced = DISPLACED.exec(operand);
     if (displaced?.[1] === "IX" || displaced?.[1] === "IY") {
       prefix = INDEX_PREFIX[displaced[1]];
-      // JP (IX) jumps to IX itself: no displacement.
-      if (mnemonic === "JP") return "(HL)";
+      // JP (IX) jumps to IX itself: no displacement, so JP (IX+3) fits no form.
+      if (mnemonic === "JP")
+        return displaced[3] === undefined ? "(HL)" : operand;
       const size = displaced[3] === undefined ? 0 : number(displaced[3].trim());
       if (size === undefined) return operand;
       displacement = displaced[2] === "-" ? -size : size;
