@@ -33,9 +33,39 @@ function register(playground: HTMLElement, name: string) {
 
 /** The registers and flags whose value is marked as changed. */
 function marked(playground: HTMLElement) {
-  return [...playground.querySelectorAll("td mark")].map(
-    (mark) => mark.closest("tr")?.querySelector("th")?.textContent,
+  return [...playground.querySelectorAll(".z80-cpu td mark")].map(
+    (mark) => mark.parentElement?.previousElementSibling?.textContent,
   );
+}
+
+/** The rows of the memory view: the address, then the bytes. */
+function memoryRows(playground: HTMLElement) {
+  return [...playground.querySelectorAll(".z80-memory tr")].map((row) =>
+    [...row.children].map((cell) => cell.textContent).join(" "),
+  );
+}
+
+/** The positions in the memory view of the bytes marked as changed. */
+function markedBytes(playground: HTMLElement) {
+  const bytes = [...playground.querySelectorAll(".z80-memory td")];
+  return bytes.flatMap((byte, i) => (byte.querySelector("mark") ? [i] : []));
+}
+
+/** The field that sets where the memory view starts, found by its label. */
+function addressField(playground: HTMLElement, label = "Mémoire") {
+  const found = [...playground.querySelectorAll("label")].find(
+    (element) => element.textContent?.trim() === label,
+  )?.control;
+  if (!(found instanceof HTMLInputElement)) throw new Error("No address field");
+  return found;
+}
+
+/** Types an address in the field, as a reader does before pressing Enter. */
+function typeAddress(playground: HTMLElement, address: string) {
+  const field = addressField(playground);
+  field.value = address;
+  field.dispatchEvent(new Event("change"));
+  return field;
 }
 
 /** Replaces requestAnimationFrame: each call of the returned function runs the frames requested so far. */
@@ -115,7 +145,7 @@ describe("<z80-playground>", () => {
       "Ligne 2 : MOV n'est pas une instruction du Z80.",
     ]);
 
-    const en = await mount("ld a,300", "en-GB");
+    const en = await mount("ld a,300", { lang: "en-GB" });
     expect(errors(en)).toEqual([
       "Line 1: 300 does not fit in a byte, which holds 0 to 255.",
     ]);
@@ -123,7 +153,7 @@ describe("<z80-playground>", () => {
   });
 
   it("reads the page's language whatever its case", async () => {
-    const playground = await mount("halt", "FR-CA");
+    const playground = await mount("halt", { lang: "FR-CA" });
 
     expect(button(playground, "Pas à pas")).toBeTruthy();
   });
@@ -135,6 +165,175 @@ describe("<z80-playground>", () => {
 
     expect(register(playground, "Z")).toBe("1");
     expect(register(playground, "C")).toBe("0");
+  });
+
+  it("shows the secondary registers next to their pair", async () => {
+    const playground = await mount("ld bc,#0200\nexx\nhalt");
+
+    button(playground, "Pas à pas").click();
+    button(playground, "Pas à pas").click();
+
+    expect(register(playground, "BC")).toBe("#0000");
+    expect(register(playground, "BC'")).toBe("#0200");
+    expect(marked(playground)).toEqual(["BC", "BC'", "PC"]);
+  });
+
+  it("shows R, but never marks it, as it moves at each instruction", async () => {
+    const playground = await mount("nop\nhalt");
+
+    button(playground, "Pas à pas").click();
+
+    expect(register(playground, "R")).toBe("#01");
+    expect(marked(playground)).toEqual(["PC"]);
+  });
+
+  it("shows the memory from the program's first address", async () => {
+    const playground = await mount("org #8000\nld a,5\nhalt");
+
+    expect(memoryRows(playground)).toEqual([
+      "#8000 3E 05 76 00 00 00 00 00",
+      "#8008 00 00 00 00 00 00 00 00",
+    ]);
+  });
+
+  it("marks the bytes of the memory view the last step changed", async () => {
+    const playground = await mount("ld a,6\nld (#0009),a\nhalt");
+
+    button(playground, "Pas à pas").click();
+    expect(markedBytes(playground)).toEqual([]);
+
+    button(playground, "Pas à pas").click();
+    expect(markedBytes(playground)).toEqual([9]);
+    expect(memoryRows(playground)[1]).toBe("#0008 00 06 00 00 00 00 00 00");
+  });
+
+  it.each(["#FFF0", "fff0"])(
+    "shows the memory from the address of its memory attribute: %s",
+    async (address) => {
+      const playground = await mount("ld bc,#0507\npush bc\nhalt", {
+        attributes: { memory: address },
+      });
+
+      button(playground, "Pas à pas").click();
+      button(playground, "Pas à pas").click();
+
+      expect(memoryRows(playground)).toEqual([
+        "#FFF0 00 00 00 00 00 00 00 00",
+        "#FFF8 00 00 00 00 00 07 05 00",
+      ]);
+      expect(markedBytes(playground)).toEqual([13, 14]);
+    },
+  );
+
+  it("shows the address of the memory view in a field named in the page's language", async () => {
+    expect(addressField(await mount("halt")).value).toBe("#0000");
+
+    // The attribute reads an address as the field does: 1000 is #1000.
+    const fromAttribute = await mount("halt", {
+      lang: "en",
+      attributes: { memory: "1000" },
+    });
+    expect(addressField(fromAttribute, "Memory").value).toBe("#1000");
+  });
+
+  it("moves the memory view to the address typed, with no mark", async () => {
+    const playground = await mount("ld a,6\nld (#0009),a\nhalt");
+    button(playground, "Pas à pas").click();
+    button(playground, "Pas à pas").click();
+
+    const field = typeAddress(playground, "fff8");
+
+    expect(memoryRows(playground)).toEqual([
+      "#FFF8 00 00 00 00 00 00 00 00",
+      "#0000 3E 06 32 09 00 76 00 00",
+    ]);
+    expect(markedBytes(playground)).toEqual([]);
+    expect(field.value).toBe("#FFF8");
+  });
+
+  it.each(["", "#", "#10000", "FFG0", "-1"])(
+    "keeps the memory view in place and flags the field when the address typed is not one: %j",
+    async (typed) => {
+      const playground = await mount("halt");
+      const before = memoryRows(playground);
+
+      const field = typeAddress(playground, typed);
+
+      expect(memoryRows(playground)).toEqual(before);
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+
+      typeAddress(playground, "#4000");
+      expect(field.hasAttribute("aria-invalid")).toBe(false);
+    },
+  );
+
+  it("keeps the address typed across a reset and an edit of the code", async () => {
+    const playground = await mount("halt", {
+      attributes: { memory: "#4000" },
+    });
+    typeAddress(playground, "#FFF0");
+
+    button(playground, "Remise à zéro").click();
+    expect(memoryRows(playground)[0]).toMatch(/^#FFF0 /);
+
+    const view = await editorOf(playground);
+    view.dispatch({ changes: { from: 0, insert: "nop\n" } });
+    expect(memoryRows(playground)[0]).toMatch(/^#FFF0 /);
+    expect(addressField(playground).value).toBe("#FFF0");
+  });
+
+  it("moves the memory view at once while the program runs", async () => {
+    const nextFrame = stubFrames();
+    const playground = await mount("loop: jr loop");
+    button(playground, "Lancer").click();
+    nextFrame();
+
+    typeAddress(playground, "#4000");
+
+    expect(memoryRows(playground)[0]).toMatch(/^#4000 /);
+  });
+
+  it("starts the memory view at the program when its memory attribute holds no address", async () => {
+    const playground = await mount("halt", { attributes: { memory: "sp" } });
+
+    expect(memoryRows(playground)[0]).toMatch(/^#0000 76 /);
+  });
+
+  it("lays out the registers with each secondary on its pair's row, and R under PC", async () => {
+    const playground = await mount("halt");
+    const registerTable = playground.querySelector(".z80-cpu table");
+
+    const rows = [...(registerTable?.querySelectorAll("tr") ?? [])].map((row) =>
+      [...row.querySelectorAll("th")].map((th) => th.textContent),
+    );
+
+    expect(rows).toEqual([
+      ["AF", "AF'"],
+      ["BC", "BC'"],
+      ["DE", "DE'"],
+      ["HL", "HL'"],
+      ["IX"],
+      ["IY"],
+      ["SP"],
+      ["PC"],
+      ["R"],
+    ]);
+  });
+
+  it("marks no byte while the program runs, the last step's once it stops, none after reset", async () => {
+    const nextFrame = stubFrames();
+    const playground = await mount("ld hl,#000F\nloop: inc (hl)\njr loop");
+
+    button(playground, "Lancer").click();
+    nextFrame();
+    expect(markedBytes(playground)).toEqual([]);
+
+    // The frame ended on INC (HL).
+    button(playground, "Pause").click();
+    expect(markedBytes(playground)).toEqual([15]);
+
+    button(playground, "Remise à zéro").click();
+    expect(markedBytes(playground)).toEqual([]);
   });
 
   it("marks the registers and flags the last step changed", async () => {

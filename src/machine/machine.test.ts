@@ -136,23 +136,102 @@ describe("machine", () => {
     const machine = await machineRunning("ld a,5\nxor a\nhalt");
     const changed = () => machine.snapshot().changed;
 
-    expect(changed()).toEqual({ registers: [], flags: [] });
+    expect(changed()).toEqual({ registers: [], flags: [], memory: [] });
 
     machine.step();
-    expect(changed()).toEqual({ registers: ["af", "pc"], flags: [] });
+    expect(changed()).toEqual({
+      registers: ["af", "pc"],
+      flags: [],
+      memory: [],
+    });
 
     // F starts at #FF: Z and P/V go to 1 again, which is no change.
     machine.step();
     expect(changed()).toEqual({
       registers: ["af", "pc"],
       flags: ["S", "H", "N", "C"],
+      memory: [],
     });
 
     machine.run(10);
-    expect(changed()).toEqual({ registers: ["pc"], flags: [] });
+    expect(changed()).toEqual({ registers: ["pc"], flags: [], memory: [] });
 
     machine.load(assemble("halt").blocks);
-    expect(changed()).toEqual({ registers: [], flags: [] });
+    expect(changed()).toEqual({ registers: [], flags: [], memory: [] });
+  });
+
+  it("counts in R each opcode fetched, prefixes included", async () => {
+    const machine = await machineRunning("nop\nld ix,0\nhalt");
+
+    machine.run(2);
+
+    expect(machine.snapshot().r).toBe(3);
+  });
+
+  it("shows the 16 bytes stored from the address it watches", async () => {
+    const machine = await machineRunning("ld bc,#0507\npush bc\nhalt");
+
+    machine.watch(0xfff0);
+    machine.run(10);
+
+    expect(machine.snapshot().memory).toEqual({
+      address: 0xfff0,
+      bytes: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x07, 0x05, 0],
+    });
+  });
+
+  it("names the positions in the window of the bytes the last instruction changed", async () => {
+    const machine = await machineRunning("ld bc,#0507\npush bc\nhalt");
+    machine.watch(0xfff0);
+    const changed = () => machine.snapshot().changed.memory;
+
+    machine.step();
+    expect(changed()).toEqual([]);
+
+    machine.step();
+    expect(changed()).toEqual([13, 14]);
+
+    machine.step();
+    expect(changed()).toEqual([]);
+  });
+
+  it("marks nothing in a window it starts to watch", async () => {
+    const machine = await machineRunning("ld bc,#0507\npush bc\nhalt");
+    machine.watch(0xfff0);
+    machine.run(2);
+
+    machine.watch(0xfff8);
+
+    expect(machine.snapshot().changed.memory).toEqual([]);
+  });
+
+  it("marks no byte after a load, even where the new program differs", async () => {
+    const machine = await machineRunning("ld a,1\nhalt");
+    machine.step();
+
+    machine.load(assemble("ld a,2\nhalt").blocks);
+
+    expect(machine.snapshot().changed.memory).toEqual([]);
+  });
+
+  it("keeps the watched address across a load", async () => {
+    const machine = await machineRunning("halt");
+    machine.watch(0xfff0);
+
+    machine.load(assemble("nop").blocks);
+
+    expect(machine.snapshot().memory.address).toBe(0xfff0);
+  });
+
+  it("goes on from #0000 when the window passes #FFFF", async () => {
+    const machine = await machineRunning("ld bc,#0507\npush bc\nhalt");
+
+    machine.watch(0xfff8);
+    machine.run(10);
+
+    expect(machine.snapshot().memory.bytes).toEqual([
+      0, 0, 0, 0, 0, 0x07, 0x05, 0, 0x01, 0x07, 0x05, 0xc5, 0x76, 0, 0, 0,
+    ]);
   });
 
   it("decodes the instruction at PC", async () => {
