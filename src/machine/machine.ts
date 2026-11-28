@@ -27,7 +27,12 @@ const HALTED_SLOT = 19;
 const SCREEN_START = 0x4000;
 /** The screen's width and height, in pixels. */
 export const SCREEN_SIZE = 32;
+/** IN reads a random byte. */
 const RANDOM_PORT = 0xfe;
+/** OUT sets the border colour: the same port as RANDOM_PORT (ADR 0006). */
+const BORDER_PORT = RANDOM_PORT;
+/** IN reads the high byte of the port address (ADR 0006). */
+const ECHO_PORT = 0xfd;
 const KEY_PORT = 0xff;
 const STATE_LENGTH = 20;
 
@@ -81,6 +86,8 @@ export interface Machine {
   listing(start: number, byteCount: number): ListingLine[];
   /** The 32×32 screen: one byte per pixel from #4000, row after row. */
   readonly screen: Uint8Array;
+  /** The colour of the border, 0 to 15: the low 4 bits last written to port #FE. */
+  readonly border: number;
 }
 
 /**
@@ -93,11 +100,15 @@ export async function createMachine(
 ): Promise<Machine> {
   const module = await WebAssembly.compile(wasm);
   let key = 0;
-  // The ports are decoded on the low byte only: IN A,(n) puts A on the high byte (ADR 0002).
+  let border = 0;
+  // IN and OUT decode the port on its low byte only: IN A,(n) puts A on the
+  // high byte (ADR 0002, ADR 0006).
   const io_in = (port: number) => {
     switch (port & 0xff) {
       case RANDOM_PORT:
         return random() & 0xff;
+      case ECHO_PORT:
+        return port >> 8;
       case KEY_PORT: {
         const read = key;
         key = 0;
@@ -107,8 +118,11 @@ export async function createMachine(
         return 0xff;
     }
   };
+  const io_out = (port: number, value: number) => {
+    if ((port & 0xff) === BORDER_PORT) border = value & 0x0f;
+  };
   const cpu = (
-    await WebAssembly.instantiate(module, { env: { io_in, io_out: () => {} } })
+    await WebAssembly.instantiate(module, { env: { io_in, io_out } })
   ).exports as unknown as Cell80;
   // Disassembling may grow its memory: it gets its own instance, so the views below stay valid.
   const disassembler = (await WebAssembly.instantiate(module, NO_DEVICES))
@@ -147,6 +161,10 @@ export async function createMachine(
   return {
     screen: memory.subarray(SCREEN_START, SCREEN_START + SCREEN_SIZE ** 2),
 
+    get border() {
+      return border;
+    },
+
     load(blocks) {
       memory.fill(0);
       for (const { address, bytes } of blocks) memory.set(bytes, address);
@@ -156,6 +174,7 @@ export async function createMachine(
       state[WORD_NAMES.indexOf("pc")] = blocks[0]?.address ?? 0;
       cpu.write_state();
       key = 0;
+      border = 0;
       steps = 0;
     },
 

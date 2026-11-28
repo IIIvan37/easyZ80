@@ -27,6 +27,19 @@ function register(playground: HTMLElement, name: string) {
   return header?.nextElementSibling?.textContent;
 }
 
+/** The colour the page gives to the machine's border. */
+function border(playground: HTMLElement) {
+  return playground.querySelector("canvas")?.style.borderColor;
+}
+
+/** A playground whose program has just written colour 2 to port #FE. */
+async function redBorder() {
+  const playground = await mount("ld a,2\nout (#FE),a\nhalt");
+  button(playground, "Pas à pas").click();
+  button(playground, "Pas à pas").click();
+  return playground;
+}
+
 function screenOf(playground: HTMLElement) {
   const screen = playground.querySelector("canvas");
   if (!screen) throw new Error("No screen");
@@ -172,6 +185,39 @@ describe("<z80-playground>", () => {
 
     expect(register(playground, "PC")).toBe("#0000");
     expect(register(playground, "AF")).toBe("#FFFF");
+  });
+
+  it("paints the border black until a program writes to port #FE", async () => {
+    const black = await mount("halt");
+    expect(border(black)).toBe("#000000");
+
+    expect(border(await redBorder())).toBe("#880000");
+  });
+
+  it("paints the border black again on reset", async () => {
+    const playground = await redBorder();
+
+    button(playground, "Remise à zéro").click();
+
+    expect(border(playground)).toBe("#000000");
+  });
+
+  it("paints the border black again when the code changes", async () => {
+    const playground = await redBorder();
+    const view = await editorOf(playground);
+
+    view.dispatch({ changes: { from: 0, insert: "nop\n" } });
+
+    expect(border(playground)).toBe("#000000");
+  });
+
+  it("shows, step by step, that IN A,(#FD) reads the old A", async () => {
+    const playground = await mount("ld a,#12\nin a,(#FD)\nhalt");
+    button(playground, "Pas à pas").click();
+
+    button(playground, "Pas à pas").click();
+
+    expect(register(playground, "AF")).toMatch(/^#12/);
   });
 
   it("does not run a program until its errors are fixed", async () => {

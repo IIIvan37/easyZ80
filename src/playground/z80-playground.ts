@@ -99,6 +99,8 @@ const PALETTE = [
   "#0088ff",
   "#bbbbbb",
 ];
+// The mask keeps the index in the palette: the fallback only satisfies the type checker.
+const colour = (index: number) => PALETTE[index & 0x0f] ?? "";
 
 /**
  * The keys that scroll the page. Port #FF never sees them (ADR 0002), but the
@@ -233,13 +235,14 @@ export function definePlayground({
       const draw = () => {
         if (!context) return;
         machine.screen.forEach((pixel, i) => {
-          context.fillStyle = PALETTE[pixel & 0x0f] ?? PALETTE[0] ?? "";
+          context.fillStyle = colour(pixel);
           context.fillRect(i % SCREEN_SIZE, Math.floor(i / SCREEN_SIZE), 1, 1);
         });
       };
 
       const render = () => {
         draw();
+        screen.style.borderColor = colour(machine.border);
         const snapshot = machine.snapshot();
         registers.show(
           REGISTERS.map((name) => hex(snapshot.registers[name], 4)),
