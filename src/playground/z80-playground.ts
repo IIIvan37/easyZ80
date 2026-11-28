@@ -210,7 +210,9 @@ export function definePlayground({
       screen.tabIndex = 0;
       screen.addEventListener("keydown", (event) => {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (machine.pressKey(event.key)) event.preventDefault();
+        // Port #FF never sees the arrows (ADR 0002), but they must not scroll the page either.
+        if (machine.pressKey(event.key) || event.key.startsWith("Arrow"))
+          event.preventDefault();
       });
       // happy-dom has no 2D context: the screen is then left blank.
       const context = screen.getContext("2d");
@@ -261,7 +263,7 @@ export function definePlayground({
         frameRequest = requestAnimationFrame(frame);
         drawAs(play, "pause");
         // Clicking the button focused it: the keys of a running program go to the screen.
-        screen.focus();
+        screen.focus({ preventScroll: true });
       });
       const reset = button("reset", () => {
         stop();

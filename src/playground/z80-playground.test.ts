@@ -218,6 +218,30 @@ describe("<z80-playground>", () => {
     expect(document.activeElement).toBe(playground.querySelector("canvas"));
   });
 
+  // Issue #2: the page below the playground stays where the reader left it.
+  it("does not scroll the page to the screen when the program starts", async () => {
+    const playground = await mount("loop: in a,(#FF)\njr loop");
+    const screen = playground.querySelector("canvas");
+    if (!screen) throw new Error("No screen");
+    const focus = vi.spyOn(screen, "focus");
+
+    button(playground, "Lancer").click();
+
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it.each(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"])(
+    "keeps %s from scrolling the page while the screen has the focus",
+    async (key) => {
+      const playground = await mount("halt");
+      const press = new KeyboardEvent("keydown", { key, cancelable: true });
+
+      playground.querySelector("canvas")?.dispatchEvent(press);
+
+      expect(press.defaultPrevented).toBe(true);
+    },
+  );
+
   it("gives port #FF only the keys of ASCII", async () => {
     const playground = await mount("in a,(#FF)\nhalt");
 
