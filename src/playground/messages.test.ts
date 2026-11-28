@@ -25,6 +25,21 @@ describe("explain", () => {
       "LD does not take these operands.",
     ],
     [
+      { line: 1, kind: "number-too-small", value: -129, bits: 8 },
+      "-129 ne tient pas dans un octet : un nombre négatif descend au plus à -128.",
+      "-129 does not fit in a byte: a negative number goes down to -128 at most.",
+    ],
+    [
+      { line: 1, kind: "number-too-small", value: -32769, bits: 16 },
+      "-32769 ne tient pas sur 16 bits : un nombre négatif descend au plus à -32768.",
+      "-32769 does not fit in 16 bits: a negative number goes down to -32768 at most.",
+    ],
+    [
+      { line: 1, kind: "division-by-zero" },
+      "Une division par zéro n'a pas de résultat.",
+      "A division by zero has no result.",
+    ],
+    [
       { line: 1, kind: "ix-and-iy-together" },
       "Une instruction ne peut pas utiliser IX et IY à la fois.",
       "An instruction cannot use IX and IY together.",
@@ -36,7 +51,7 @@ describe("explain", () => {
     ],
     [
       { line: 1, kind: "displacement-out-of-range", displacement: 200 },
-      "Le décalage 200 sort de -128 à 127.",
+      "Le déplacement 200 sort de -128 à 127.",
       "The displacement 200 is outside -128 to 127.",
     ],
     [
