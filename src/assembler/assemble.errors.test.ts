@@ -24,6 +24,13 @@ describe("assemble, mistakes of a beginner", () => {
     [" ld bc\n", "LD"],
     [" add ix,hl\n", "ADD"],
     [" ex de,ix\n", "EX"],
+    // Without the error, these forms would emit the bytes of another instruction.
+    [" jp (ix+3)\n", "JP"],
+    [" jp (iy+3)\n", "JP"],
+    [" ld (hl),(hl)\n", "LD"],
+    [" ld (ix+1),(ix+2)\n", "LD"],
+    [" ld (ix+1),(hl)\n", "LD"],
+    [" ld (hl),(ix+1)\n", "LD"],
   ])("rejects operands the mnemonic does not take: %s", (source, mnemonic) => {
     expectError(source, { line: 1, kind: "wrong-operands", mnemonic });
   });
