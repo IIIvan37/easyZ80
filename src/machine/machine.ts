@@ -50,9 +50,17 @@ export interface ListingLine {
   readonly text: string;
 }
 
+/** The registers and flags whose value differs, in the order of `Registers` and `Flags`. */
+export interface Changes {
+  readonly registers: ReadonlySet<keyof Registers>;
+  readonly flags: ReadonlySet<keyof Flags>;
+}
+
 export interface Snapshot {
   readonly registers: Registers;
   readonly flags: Flags;
+  /** What the last instruction changed; nothing since `load`. */
+  readonly changed: Changes;
   readonly halted: boolean;
   /** Instructions run since `load`. */
   readonly steps: number;
@@ -87,6 +95,21 @@ export interface Machine {
  * The easyZ80 machine (ADR 0002) over cell80. The browser cannot compile more
  * than 4 KB synchronously on the main thread, hence the promise (ADR 0001).
  */
+const FLAG_BITS = { S: 7, Z: 6, H: 4, PV: 2, N: 1, C: 0 } as const;
+
+const flagsOf = (af: number) =>
+  Object.fromEntries(
+    Object.entries(FLAG_BITS).map(([flag, bit]) => [
+      flag,
+      (af & (1 << bit)) !== 0,
+    ]),
+  ) as unknown as Flags;
+
+const registersOf = (words: Uint16Array) =>
+  Object.fromEntries(
+    WORD_NAMES.map((name, i) => [name, words[i] ?? 0]),
+  ) as Registers;
+
 export async function createMachine(
   wasm: Uint8Array<ArrayBuffer>,
   { random = () => Math.floor(Math.random() * 256) }: MachineOptions = {},
@@ -124,6 +147,9 @@ export async function createMachine(
     STATE_LENGTH,
   );
 
+  // The state before the last instruction, to tell what it changed.
+  const before = new Uint16Array(STATE_LENGTH);
+
   const isHalted = () => {
     cpu.read_state();
     return state[HALTED_SLOT] !== 0;
@@ -132,6 +158,7 @@ export async function createMachine(
   let steps = 0;
   const step = () => {
     if (isHalted()) return false;
+    before.set(state);
     cpu.step();
     steps++;
     return true;
@@ -155,6 +182,7 @@ export async function createMachine(
       state[WORD_NAMES.indexOf("sp")] = 0xffff;
       state[WORD_NAMES.indexOf("pc")] = blocks[0]?.address ?? 0;
       cpu.write_state();
+      before.set(state);
       key = 0;
       steps = 0;
     },
@@ -176,19 +204,22 @@ export async function createMachine(
 
     snapshot() {
       cpu.read_state();
-      const registers = Object.fromEntries(
-        WORD_NAMES.map((name, i) => [name, state[i] ?? 0]),
-      ) as Registers;
-      const flag = (bit: number) => (registers.af & (1 << bit)) !== 0;
+      const registers = registersOf(state);
+      const previous = registersOf(before);
+      const flags = flagsOf(registers.af);
+      const previousFlags = flagsOf(previous.af);
       return {
         registers,
-        flags: {
-          S: flag(7),
-          Z: flag(6),
-          H: flag(4),
-          PV: flag(2),
-          N: flag(1),
-          C: flag(0),
+        flags,
+        changed: {
+          registers: new Set(
+            WORD_NAMES.filter((name) => registers[name] !== previous[name]),
+          ),
+          flags: new Set(
+            (Object.keys(FLAG_BITS) as (keyof Flags)[]).filter(
+              (flag) => flags[flag] !== previousFlags[flag],
+            ),
+          ),
         },
         halted: state[HALTED_SLOT] !== 0,
         steps,

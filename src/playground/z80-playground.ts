@@ -123,6 +123,12 @@ const langOf = (element: Element): Lang =>
     ? "fr"
     : "en";
 
+/** A value of the CPU, marked when the last step changed it. */
+interface Shown {
+  readonly value: string;
+  readonly changed: boolean;
+}
+
 /** A table of names; `show` puts a value next to each name, in order. */
 function table(names: readonly string[]) {
   const element = document.createElement("table");
@@ -133,9 +139,16 @@ function table(names: readonly string[]) {
     row.append(header);
     return row.insertCell();
   });
-  const show = (values: readonly string[]) =>
+  const show = (shown: readonly Shown[]) =>
     cells.forEach((cell, i) => {
-      cell.textContent = values[i] ?? "";
+      const { value = "", changed = false } = shown[i] ?? {};
+      if (!changed) {
+        cell.textContent = value;
+        return;
+      }
+      const mark = document.createElement("mark");
+      mark.textContent = value;
+      cell.replaceChildren(mark);
     });
   return { element, show };
 }
@@ -222,13 +235,26 @@ export function definePlayground({
         });
       };
 
+      // The program runs while a frame is requested.
+      let frameRequest: number | undefined;
+
       const render = () => {
         draw();
         const snapshot = machine.snapshot();
+        // A mark that changes at each frame would only flicker.
+        const marks = frameRequest === undefined;
         registers.show(
-          REGISTERS.map((name) => hex(snapshot.registers[name], 4)),
+          REGISTERS.map((name) => ({
+            value: hex(snapshot.registers[name], 4),
+            changed: marks && snapshot.changed.registers.has(name),
+          })),
         );
-        flags.show(FLAGS.map((flag) => (snapshot.flags[flag] ? "1" : "0")));
+        flags.show(
+          FLAGS.map((flag) => ({
+            value: snapshot.flags[flag] ? "1" : "0",
+            changed: marks && snapshot.changed.flags.has(flag),
+          })),
+        );
         for (const { address, item } of lines) {
           if (address === snapshot.registers.pc)
             item.setAttribute("aria-current", "true");
@@ -236,8 +262,6 @@ export function definePlayground({
         }
       };
 
-      // The program runs while a frame is requested.
-      let frameRequest: number | undefined;
       const stop = () => {
         if (frameRequest === undefined) return;
         cancelAnimationFrame(frameRequest);
@@ -257,7 +281,11 @@ export function definePlayground({
         render();
       });
       const play = button("run", () => {
-        if (frameRequest !== undefined) return stop();
+        if (frameRequest !== undefined) {
+          stop();
+          render();
+          return;
+        }
         frameRequest = requestAnimationFrame(frame);
         drawAs(play, "pause");
         // Clicking the button focused it: the keys of a running program go to the screen.

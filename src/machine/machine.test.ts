@@ -89,6 +89,32 @@ describe("machine", () => {
     });
   });
 
+  it("names the registers and flags the last instruction changed", async () => {
+    const machine = await machineRunning("ld a,5\nxor a\nhalt");
+    const changed = () => {
+      const { registers, flags } = machine.snapshot().changed;
+      return { registers: [...registers], flags: [...flags] };
+    };
+
+    expect(changed()).toEqual({ registers: [], flags: [] });
+
+    machine.step();
+    expect(changed()).toEqual({ registers: ["af", "pc"], flags: [] });
+
+    // F starts at #FF: Z and P/V go to 1 again, which is no change.
+    machine.step();
+    expect(changed()).toEqual({
+      registers: ["af", "pc"],
+      flags: ["S", "H", "N", "C"],
+    });
+
+    machine.run(10);
+    expect(changed()).toEqual({ registers: ["pc"], flags: [] });
+
+    machine.load(assemble("halt").blocks);
+    expect(changed()).toEqual({ registers: [], flags: [] });
+  });
+
   it("decodes the instruction at PC", async () => {
     const machine = await machineRunning("ld a,5\nld hl,#4000\nhalt");
 
