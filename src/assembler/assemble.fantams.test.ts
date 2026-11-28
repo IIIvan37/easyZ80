@@ -133,6 +133,13 @@ describe("assemble numbers and expressions, compared with FantAMS", () => {
     );
   });
 
+  // In DEFB and DEFW, $ is the address of the item, not of the line.
+  it("reads $ as the address of each item of defb and defw", async () => {
+    await expectSameBytesAsFantams(
+      ' defb $,$,$\n defb 1,$\n defb "ab",$\n defw $,$\n defs 3,$\n',
+    );
+  });
+
   // Brackets around the whole operand read memory: (5) is an address, (2+3)*4 a number.
   it("computes + - * / with their precedence and brackets", async () => {
     await expectSameBytesAsFantams(
@@ -174,6 +181,17 @@ describe("assemble numbers and expressions, compared with FantAMS", () => {
         "",
       ].join("\n"),
     );
+  });
+
+  it("uses a constant defined by a constant defined later", async () => {
+    await expectSameBytesAsFantams(
+      " ld a,a1\na1 equ b1+1\nb1 equ c1*2\nc1 equ 3\n",
+    );
+  });
+
+  // In EQU, brackets only group: no instruction reads memory there.
+  it("reads brackets around the whole value of equ as a group", async () => {
+    await expectSameBytesAsFantams("five equ (2+3)\n ld a,five\n");
   });
 
   it("computes the displacement of IX and IY", async () => {

@@ -243,11 +243,15 @@ describe("assemble, mistakes of a beginner", () => {
       " defs here+1\nhere:\n",
       { line: 1, kind: "size-defined-later", label: "here" },
     ],
-  ])("rejects an expression whose value does not fit: %s", (source, error) => {
-    expectError(source, error);
-  });
+  ])(
+    "rejects an expression without a value it can use: %s",
+    (source, error) => {
+      expectError(source, error);
+    },
+  );
 
-  // FantAMS accepts $FF and modulo with %: the tutorial writes #FF and has no modulo.
+  // Bad syntax, a register in an expression, or a negative number where none
+  // can be. FantAMS reads $ff and 7%2: ADR 0007 refuses them.
   it.each([
     [" ld a,1+\n", "LD"],
     [" ld a,(1+2\n", "LD"],

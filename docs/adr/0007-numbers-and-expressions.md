@@ -6,8 +6,8 @@ Up to v0.2.0, an operand was a register, a number written in decimal or after `#
 |---|---|
 | `-1`, `-#10`, `-%1` | A negative number, in two's complement: `ld a,-1` stores `#FF`, `ld hl,-1` stores `#FFFF`. |
 | `%1010` | A number in binary. |
-| `$` | The address of the instruction or of the data that the line stores. |
-| `screen+32*2+3` | `+ - * /` with their usual precedence, unary `+` and `-`, and brackets. Labels and constants can be used, wherever they are defined. `/` truncates towards 0, as in FantAMS. |
+| `$` | The address of the instruction. In `defb` and `defw`, the address of the item: `defb 1,$` stores `$` at the address after the `1`. |
+| `screen+32*2+3` | `+ - * /` with their usual precedence, unary `+` and `-`, and brackets. Labels and constants can be used, wherever they are defined. In `equ`, brackets around the whole value only group: `five equ (2+3)` is 5. `/` truncates towards 0, as in FantAMS. |
 | `(ix+fwd)`, `(iy-1+3)` | The displacement of IX and IY is an expression too. |
 
 Brackets around the whole operand still read memory, as in FantAMS: `ld a,(5)` and `ld a,(2+3)` read the byte at that address, `ld a,(2+3)*4` and `ld a,(2)+(3)` load a number.

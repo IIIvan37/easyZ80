@@ -2,12 +2,13 @@ import { MEMORY_SIZE } from "../cpu/cell80.ts";
 import { type ExpressionProblem, evaluate, type Lookup } from "./expression.ts";
 import {
   byte,
+  byteCount,
+  DISPLACED,
   encodeInstruction,
   type InstructionProblem,
   littleEndian,
-  number,
   outOfRange,
-  size,
+  toBits,
   word16,
 } from "./instructions.ts";
 import { isReservedWord } from "./reserved-words.ts";
@@ -46,18 +47,25 @@ const unknown = (label: string): ExpressionProblem => ({
 });
 
 export function assemble(source: string): Assembly {
-  const { labels } = pass(source, undefined);
-  const { blocks, errors } = pass(source, labels);
+  // A constant can use a constant defined below it, which can use another:
+  // each first pass defines one more of them, until no name is new.
+  let labels: ReadonlyMap<string, number> = new Map();
+  for (let count = -1; labels.size > count; ) {
+    count = labels.size;
+    labels = pass(source, labels, true).labels;
+  }
+  const { blocks, errors } = pass(source, labels, false);
   return { blocks, errors };
 }
 
 /**
- * One reading of the source. Without `known`, it is the first pass, which only
- * finds where each label lands.
+ * One reading of the source, which knows the names of `known` before their
+ * definition. A first pass only finds the value of each name.
  */
 function pass(
   source: string,
-  known: ReadonlyMap<string, number> | undefined,
+  known: ReadonlyMap<string, number>,
+  first: boolean,
 ): Assembly & { readonly labels: ReadonlyMap<string, number> } {
   let origin = 0;
   let placed = false;
@@ -101,6 +109,7 @@ function pass(
   for (const [index, rawLine] of source.split("\n").entries()) {
     const line = index + 1;
     const here = origin + bytes.length;
+    const evaluated = (text: string) => evaluate(text, addressOr(), here);
     let text = withoutComment(rawLine).trim();
     const label = /^([A-Z_]\w*):\s*(.*)$/i.exec(text);
     if (label) {
@@ -117,17 +126,12 @@ function pass(
     if (equ) {
       const name = equ[1] ?? "";
       if (reserved(name, line)) continue;
+      const value = read(evaluated, "EQU", equ[2] ?? "");
       // The constant keeps its sign: -1 is #FF in a byte and #FFFF in a word.
-      const text = resolve(equ[2] ?? "", addressOr(), here);
-      const value = typeof text === "string" ? number(text) : text;
-      const problem =
-        value === undefined
-          ? { kind: "wrong-operands" as const, mnemonic: "EQU" }
-          : typeof value === "number"
-            ? outOfRange(value, 16)
-            : value;
-      if (problem) errors.push({ line, ...problem });
-      else define(name, value as number, line);
+      const signed =
+        typeof value === "number" ? (outOfRange(value, 16) ?? value) : value;
+      if (typeof signed === "number") define(name, signed, line);
+      else errors.push({ line, ...signed });
       continue;
     }
     const org = /^org\s+(.*)$/i.exec(text);
@@ -135,9 +139,8 @@ function pass(
       if (placed) {
         errors.push({ line, kind: "misplaced-org" });
       } else {
-        const text = resolve(org[1] ?? "", addressOr(), here);
-        const address =
-          typeof text === "string" ? read(word16, "ORG", text) : text;
+        const value = read(evaluated, "ORG", org[1] ?? "");
+        const address = typeof value === "number" ? toBits(value, 16) : value;
         if (typeof address === "number") origin = address;
         else errors.push({ line, ...address });
       }
@@ -145,10 +148,9 @@ function pass(
       continue;
     }
     placed = true;
-    const encoded =
-      known === undefined
-        ? sized(text, here, addressOr, sizeOf)
-        : encode(text, here, addressOr(), sizeOf);
+    const encoded = first
+      ? sized(text, here, addressOr, sizeOf)
+      : encode(text, here, addressOr(), sizeOf);
     if (!Array.isArray(encoded)) {
       errors.push({ line, ...encoded });
     } else if (here + encoded.length > MEMORY_SIZE) {
@@ -186,9 +188,16 @@ function sized(
   return encode(line, address, addressOr(0), sizeOf);
 }
 
+/** The bytes each item of DEFB and DEFW stores, after its text in quotes. */
+const ITEM_SIZE = new Map([
+  ["DEFB", 1],
+  ["DEFW", 2],
+]);
+
 /**
  * The bytes of one instruction at `address`, or why there are none. The
- * operands of DEFS read names with `sizeOf`, the others with `addressOf`.
+ * operands of DEFS read names with `sizeOf`, the others with `addressOf`. In
+ * DEFB and DEFW, `$` is the address of the item, as in FantAMS.
  */
 function encode(
   line: string,
@@ -200,10 +209,12 @@ function encode(
   const mnemonic = word.toUpperCase();
   const lookup = mnemonic === "DEFS" ? sizeOf : addressOf;
   const operands: string[] = [];
+  let here = address;
   for (const text of rest === "" ? [] : splitOperands(rest)) {
-    const operand = isText(text) ? text : resolve(text, lookup, address);
+    const operand = isText(text) ? text : resolve(text, lookup, here);
     if (typeof operand === "object") return operand;
     operands.push(operand);
+    here += isText(text) ? text.length - 2 : (ITEM_SIZE.get(mnemonic) ?? 0);
   }
   const data = DATA.get(mnemonic);
   return data ? data(operands) : encodeInstruction(mnemonic, operands, address);
@@ -219,13 +230,15 @@ function resolve(
   lookup: Lookup,
   here: number,
 ): string | ExpressionProblem {
-  const upper = operand.trim().toUpperCase();
-  const displaced = /^\((I[XY])\s*([+-].*)\)$/i.exec(operand.trim());
+  const trimmed = operand.trim();
+  const upper = trimmed.toUpperCase();
+  // After `(IX` or `(IY`, the displacement keeps its sign.
+  const displaced = DISPLACED.exec(upper)?.[2] !== undefined;
   const [before, text, after] = displaced
-    ? [`(${displaced[1]?.toUpperCase()}`, displaced[2] ?? "", ")"]
-    : inBrackets(operand.trim())
-      ? ["(", operand.trim().slice(1, -1), ")"]
-      : ["", operand, ""];
+    ? [upper.slice(0, 3), trimmed.slice(3, -1), ")"]
+    : enclosed(trimmed)
+      ? ["(", trimmed.slice(1, -1), ")"]
+      : ["", trimmed, ""];
   const value = evaluate(text, lookup, here);
   if (value === undefined) return upper;
   if (typeof value === "object") return value;
@@ -234,7 +247,7 @@ function resolve(
 }
 
 /** Whether the bracket that opens `text` closes at its end: (5), not (2)+(3). */
-function inBrackets(text: string): boolean {
+function enclosed(text: string): boolean {
   if (!text.startsWith("(")) return false;
   let depth = 0;
   for (const [i, char] of [...text].entries()) {
@@ -318,7 +331,7 @@ function defw(operands: readonly string[]): number[] | Problem {
 function defs(operands: readonly string[]): number[] | Problem {
   const [countText = "", fillText = "0", ...extra] = operands;
   if (extra.length > 0) return { kind: "wrong-operands", mnemonic: "DEFS" };
-  const count = read(size, "DEFS", countText);
+  const count = read(byteCount, "DEFS", countText);
   if (typeof count === "object") return count;
   const fill = read(byte, "DEFS", fillText);
   if (typeof fill === "object") return fill;

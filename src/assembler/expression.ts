@@ -10,6 +10,8 @@ export type ExpressionProblem =
 export type Lookup = (name: string) => number | ExpressionProblem;
 
 // One token at a time, from `lastIndex`: a number, a name, `$` or an operator.
+// `\$[0-9A-F]?` takes $FF, which FantAMS reads as a number, so that it is
+// refused: the tutorial writes #FF.
 const TOKEN =
   /\s*(?:(#[0-9A-F]+)|%([01]+)|(\d+)|(\$[0-9A-F]?)|([A-Z_]\w*)|([-+*/()]))/iy;
 
@@ -38,7 +40,6 @@ export function evaluate(
     const start = TOKEN.lastIndex;
     const match = TOKEN.exec(text);
     if (match) return match;
-    // Only spaces left: the end. Anything else cannot be read.
     if (text.slice(start).trim() === "") return undefined;
     throw new NoValue(undefined);
   }
@@ -83,7 +84,6 @@ export function evaluate(
     if (hex !== undefined) return Number.parseInt(hex.slice(1), 16);
     if (binary !== undefined) return Number.parseInt(binary, 2);
     if (decimal !== undefined) return Number(decimal);
-    // FantAMS also reads $FF as a number: the tutorial writes #FF.
     if (dollar === "$") return here;
     if (name === undefined || isRegister(name.toUpperCase()))
       throw new NoValue(undefined);

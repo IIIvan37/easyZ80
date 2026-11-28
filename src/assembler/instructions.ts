@@ -111,19 +111,24 @@ export function outOfRange(n: number, bits: 8 | 16): OutOfRange | undefined {
   return undefined;
 }
 
-/** A number that fits in `bits` bits, a negative one in two's complement. */
+/** `n` in `bits` bits, a negative one in two's complement, or why it does not fit. */
+export const toBits = (n: number, bits: 8 | 16): number | OutOfRange =>
+  outOfRange(n, bits) ?? n & (2 ** bits - 1);
+
+/** A number that fits in `bits` bits. */
 const fitting =
   (bits: 8 | 16): Operand =>
   (text) => {
     const n = number(text);
-    if (n === undefined) return undefined;
-    return outOfRange(n, bits) ?? n & (2 ** bits - 1);
+    return n === undefined ? undefined : toBits(n, bits);
   };
 export const byte = fitting(8);
 export const word16 = fitting(16);
 /** A count of bytes: a word that is never negative. */
-export const size: Operand = (text) =>
-  (number(text) ?? -1) < 0 ? undefined : word16(text);
+export const byteCount: Operand = (text) => {
+  const n = number(text);
+  return n === undefined || n < 0 ? undefined : word16(text);
+};
 
 /** What `inner` reads, written in brackets. */
 const inBrackets =
@@ -449,7 +454,7 @@ export const isMnemonic = (text: string) => MNEMONICS.has(text);
 
 const INDEX_PREFIX = { IX: 0xdd, IY: 0xfd } as const;
 // `(IX+52)`, `(IY-16)`, `(IX)`; the displacement is a number of the source.
-const DISPLACED = /^\((I[XY])(?:\s*([+-])\s*(.+))?\)$/;
+export const DISPLACED = /^\((I[XY])(?:\s*([+-])\s*(.+))?\)$/;
 
 /**
  * The bytes of one instruction at `address`, operands upper-cased and trimmed,

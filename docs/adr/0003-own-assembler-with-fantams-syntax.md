@@ -1,6 +1,6 @@
 # Our own assembler, with the syntax of FantAMS
 
-easyZ80 assembles in the browser with its own TypeScript assembler, which accepts a subset of [FantAMS](https://github.com/sikorama/fantams)'s syntax: the Z80 instructions, labels, `org`, `equ`, `defb`, `defw`, `defs`, and numbers written `#C000`. The subset is what the tutorial needs, so every program written in easyZ80 also assembles with FantAMS.
+easyZ80 assembles in the browser with its own TypeScript assembler, which accepts a subset of [FantAMS](https://github.com/sikorama/fantams)'s syntax: the Z80 instructions, labels, `org`, `equ`, `defb`, `defw`, `defs`, and numbers written `#C000`. [ADR 0007](0007-numbers-and-expressions.md) adds negative and binary numbers, `$` and simple expressions. The subset is what the tutorial needs, so every program written in easyZ80 also assembles with FantAMS.
 
 FantAMS itself cannot run in the site: it has no licence file, so its WebAssembly build cannot be published. Our own assembler also lets us write error messages for complete beginners, and map each source line to its address for the debugger.
 
