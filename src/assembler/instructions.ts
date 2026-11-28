@@ -459,8 +459,9 @@ export function encodeInstruction(
     const displaced = DISPLACED.exec(operand);
     if (displaced?.[1] === "IX" || displaced?.[1] === "IY") {
       prefix = INDEX_PREFIX[displaced[1]];
-      // JP (IX) jumps to IX itself: no displacement.
-      if (mnemonic === "JP") return "(HL)";
+      // JP (IX) jumps to IX itself: no displacement, so JP (IX+3) fits no form.
+      if (mnemonic === "JP")
+        return displaced[3] === undefined ? "(HL)" : operand;
       const size = displaced[3] === undefined ? 0 : number(displaced[3].trim());
       if (size === undefined) return operand;
       displacement = displaced[2] === "-" ? -size : size;
@@ -468,6 +469,9 @@ export function encodeInstruction(
     }
     return operand;
   });
+  // No LD copies memory to memory: LD r,r' would give (HL),(HL) the opcode of HALT.
+  if (mnemonic === "LD" && asHl.every((operand) => operand === "(HL)"))
+    return { kind: "wrong-operands", mnemonic };
   if (prefix === undefined) return encodeForm(mnemonic, operands, address);
 
   // IX or IY cannot stand next to HL, H or L, unless the index is displaced:
