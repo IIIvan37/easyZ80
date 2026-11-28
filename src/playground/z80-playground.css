@@ -2,6 +2,7 @@ z80-playground {
   --z80-border: light-dark(#d0d0d0, #444);
   --z80-muted: light-dark(#666, #999);
   --z80-current: light-dark(#fff3b0, #4a4220);
+  --z80-changed: light-dark(#cfe6ff, #1f3d5c);
   --z80-error: light-dark(#b00020, #ff8a80);
   /* One beginner's pixel per 8 screen pixels; the machine's border is 2 of them. */
   --z80-screen: 256px;
@@ -63,6 +64,12 @@ z80-playground .z80-cpu {
 
 z80-playground table {
   border-collapse: collapse;
+}
+
+/* A value the last step changed. */
+z80-playground td mark {
+  background: var(--z80-changed);
+  color: inherit;
 }
 
 z80-playground th {

@@ -1,7 +1,8 @@
 import { type Assembly, assemble } from "../assembler/assemble.ts";
 import {
+  type Changes,
   createMachine,
-  type Flags,
+  FLAG_NAMES,
   type Registers,
   SCREEN_SIZE,
 } from "../machine/machine.ts";
@@ -71,14 +72,7 @@ const REGISTERS = [
   "pc",
 ] as const satisfies readonly (keyof Registers)[];
 
-const FLAGS = [
-  "S",
-  "Z",
-  "H",
-  "PV",
-  "N",
-  "C",
-] as const satisfies readonly (keyof Flags)[];
+const NO_CHANGES: Changes = { registers: [], flags: [] };
 
 // easy6502's palette, so the colours match its tutorial.
 const PALETTE = [
@@ -140,6 +134,12 @@ const langOf = (element: Element): Lang =>
     ? "fr"
     : "en";
 
+/** A value of the CPU, marked when the last step changed it. */
+interface CellValue {
+  readonly value: string;
+  readonly changed: boolean;
+}
+
 /** A table of names; `show` puts a value next to each name, in order. */
 function table(names: readonly string[]) {
   const element = document.createElement("table");
@@ -150,9 +150,10 @@ function table(names: readonly string[]) {
     row.append(header);
     return row.insertCell();
   });
-  const show = (values: readonly string[]) =>
+  const show = (values: readonly CellValue[]) =>
     cells.forEach((cell, i) => {
-      cell.textContent = values[i] ?? "";
+      const { value = "", changed = false } = values[i] ?? {};
+      cell.replaceChildren(changed ? mark(value) : value);
     });
   return { element, show };
 }
@@ -161,6 +162,12 @@ function box(className: string, ...children: HTMLElement[]) {
   const element = document.createElement("div");
   element.className = className;
   element.append(...children);
+  return element;
+}
+
+function mark(text: string) {
+  const element = document.createElement("mark");
+  element.textContent = text;
   return element;
 }
 
@@ -215,7 +222,9 @@ export function definePlayground({
       errors.setAttribute("role", "alert");
       errors.className = "z80-errors";
       const registers = table(REGISTERS.map((name) => name.toUpperCase()));
-      const flags = table(FLAGS.map((flag) => (flag === "PV" ? "P/V" : flag)));
+      const flags = table(
+        FLAG_NAMES.map((flag) => (flag === "PV" ? "P/V" : flag)),
+      );
 
       const listing = document.createElement("ol");
       listing.className = "z80-listing";
@@ -240,14 +249,28 @@ export function definePlayground({
         });
       };
 
+      // The program runs while a frame is requested.
+      let frameRequest: number | undefined;
+
       const render = () => {
         draw();
         screen.style.borderColor = colour(machine.border);
         const snapshot = machine.snapshot();
+        // A mark that changes at each frame would only flicker.
+        const changed =
+          frameRequest === undefined ? snapshot.changed : NO_CHANGES;
         registers.show(
-          REGISTERS.map((name) => hex(snapshot.registers[name], 4)),
+          REGISTERS.map((name) => ({
+            value: hex(snapshot.registers[name], 4),
+            changed: changed.registers.includes(name),
+          })),
         );
-        flags.show(FLAGS.map((flag) => (snapshot.flags[flag] ? "1" : "0")));
+        flags.show(
+          FLAG_NAMES.map((flag) => ({
+            value: snapshot.flags[flag] ? "1" : "0",
+            changed: changed.flags.includes(flag),
+          })),
+        );
         for (const { address, item } of lines) {
           if (address === snapshot.registers.pc)
             item.setAttribute("aria-current", "true");
@@ -255,8 +278,6 @@ export function definePlayground({
         }
       };
 
-      // The program runs while a frame is requested.
-      let frameRequest: number | undefined;
       const stop = () => {
         if (frameRequest === undefined) return;
         cancelAnimationFrame(frameRequest);
@@ -276,7 +297,11 @@ export function definePlayground({
         render();
       });
       const play = button("run", () => {
-        if (frameRequest !== undefined) return stop();
+        if (frameRequest !== undefined) {
+          stop();
+          render();
+          return;
+        }
         frameRequest = requestAnimationFrame(frame);
         drawAs(play, "pause");
         // Clicking the button focused it: the keys of a running program go to the screen.

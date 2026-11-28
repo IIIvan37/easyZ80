@@ -23,6 +23,7 @@ const WORD_NAMES = [
   "sp",
   "pc",
 ] as const;
+const AF_SLOT = WORD_NAMES.indexOf("af");
 const HALTED_SLOT = 19;
 const SCREEN_START = 0x4000;
 /** The screen's width and height, in pixels. */
@@ -38,15 +39,12 @@ const STATE_LENGTH = 20;
 
 export type Registers = Readonly<Record<(typeof WORD_NAMES)[number], number>>;
 
-/** The documented flags of F, from bit 7 to bit 0; bits 5 and 3 are left out. */
-export interface Flags {
-  readonly S: boolean;
-  readonly Z: boolean;
-  readonly H: boolean;
-  readonly PV: boolean;
-  readonly N: boolean;
-  readonly C: boolean;
-}
+/** The documented flags of F and their bit; bits 5 and 3 are left out. */
+const FLAG_BITS = { S: 7, Z: 6, H: 4, PV: 2, N: 1, C: 0 } as const;
+
+export type Flags = Readonly<Record<keyof typeof FLAG_BITS, boolean>>;
+
+export const FLAG_NAMES = Object.keys(FLAG_BITS) as readonly (keyof Flags)[];
 
 /** An instruction stored in memory, as the listing shows it. */
 export interface ListingLine {
@@ -55,9 +53,17 @@ export interface ListingLine {
   readonly text: string;
 }
 
+/** The registers and flags whose value differs, in the order of `Registers` and `Flags`. */
+export interface Changes {
+  readonly registers: readonly (keyof Registers)[];
+  readonly flags: readonly (keyof Flags)[];
+}
+
 export interface Snapshot {
   readonly registers: Registers;
   readonly flags: Flags;
+  /** What the last instruction changed; nothing since `load`. */
+  readonly changed: Changes;
   readonly halted: boolean;
   /** Instructions run since `load`. */
   readonly steps: number;
@@ -89,6 +95,11 @@ export interface Machine {
   /** The colour of the border, 0 to 15: the low 4 bits last written to port #FE. */
   readonly border: number;
 }
+
+const flagsOf = (af: number) =>
+  Object.fromEntries(
+    FLAG_NAMES.map((flag) => [flag, (af & (1 << FLAG_BITS[flag])) !== 0]),
+  ) as Flags;
 
 /**
  * The easyZ80 machine (ADR 0002) over cell80. The browser cannot compile more
@@ -138,6 +149,9 @@ export async function createMachine(
     STATE_LENGTH,
   );
 
+  // The state before the last instruction, to tell what it changed.
+  const before = new Uint16Array(STATE_LENGTH);
+
   const isHalted = () => {
     cpu.read_state();
     return state[HALTED_SLOT] !== 0;
@@ -146,6 +160,7 @@ export async function createMachine(
   let steps = 0;
   const step = () => {
     if (isHalted()) return false;
+    before.set(state);
     cpu.step();
     steps++;
     return true;
@@ -169,10 +184,11 @@ export async function createMachine(
       memory.fill(0);
       for (const { address, bytes } of blocks) memory.set(bytes, address);
       state.fill(0);
-      state[WORD_NAMES.indexOf("af")] = 0xffff;
+      state[AF_SLOT] = 0xffff;
       state[WORD_NAMES.indexOf("sp")] = 0xffff;
       state[WORD_NAMES.indexOf("pc")] = blocks[0]?.address ?? 0;
       cpu.write_state();
+      before.set(state);
       key = 0;
       border = 0;
       steps = 0;
@@ -198,16 +214,15 @@ export async function createMachine(
       const registers = Object.fromEntries(
         WORD_NAMES.map((name, i) => [name, state[i] ?? 0]),
       ) as Registers;
-      const flag = (bit: number) => (registers.af & (1 << bit)) !== 0;
+      const flipped = registers.af ^ (before[AF_SLOT] ?? 0);
       return {
         registers,
-        flags: {
-          S: flag(7),
-          Z: flag(6),
-          H: flag(4),
-          PV: flag(2),
-          N: flag(1),
-          C: flag(0),
+        flags: flagsOf(registers.af),
+        changed: {
+          registers: WORD_NAMES.filter((_, i) => state[i] !== before[i]),
+          flags: FLAG_NAMES.filter(
+            (flag) => (flipped & (1 << FLAG_BITS[flag])) !== 0,
+          ),
         },
         halted: state[HALTED_SLOT] !== 0,
         steps,

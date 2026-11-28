@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
 import { forEachDiagnostic } from "@codemirror/lint";
 import { EditorView } from "@codemirror/view";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mount, wasm } from "./test-page.ts";
 import { definePlayground } from "./z80-playground.ts";
 
 beforeAll(() => {
   definePlayground({ wasm: async () => wasm });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 function button(playground: HTMLElement, label: RegExp | string) {
@@ -25,6 +29,31 @@ function register(playground: HTMLElement, name: string) {
     (th) => th.textContent === name,
   );
   return header?.nextElementSibling?.textContent;
+}
+
+/** The registers and flags whose value is marked as changed. */
+function marked(playground: HTMLElement) {
+  return [...playground.querySelectorAll("td mark")].map(
+    (mark) => mark.closest("tr")?.querySelector("th")?.textContent,
+  );
+}
+
+/** Replaces requestAnimationFrame: each call of the returned function runs the frames requested so far. */
+function stubFrames() {
+  const frames = new Map<number, FrameRequestCallback>();
+  let lastRequest = 0;
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    frames.set(++lastRequest, callback);
+    return lastRequest;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (request: number) =>
+    frames.delete(request),
+  );
+  return () => {
+    const requested = [...frames.values()];
+    frames.clear();
+    for (const callback of requested) callback(0);
+  };
 }
 
 /** The colour the page gives to the machine's border. */
@@ -108,6 +137,42 @@ describe("<z80-playground>", () => {
     expect(register(playground, "C")).toBe("0");
   });
 
+  it("marks the registers and flags the last step changed", async () => {
+    const playground = await mount("ld a,5\nxor a\nhalt");
+    expect(marked(playground)).toEqual([]);
+
+    button(playground, "Pas à pas").click();
+    expect(marked(playground)).toEqual(["AF", "PC"]);
+    expect(register(playground, "AF")).toBe("#05FF");
+
+    button(playground, "Pas à pas").click();
+    expect(marked(playground)).toEqual(["AF", "PC", "S", "H", "N", "C"]);
+  });
+
+  it("marks nothing while the program runs, then the last step once it stops", async () => {
+    const nextFrame = stubFrames();
+    const playground = await mount("ld hl,0\nloop: inc hl\njr loop");
+
+    button(playground, "Lancer").click();
+    nextFrame();
+    expect(marked(playground)).toEqual([]);
+
+    // The frame ended on INC HL.
+    button(playground, "Pause").click();
+    expect(marked(playground)).toEqual(["HL", "PC"]);
+  });
+
+  it("marks what HALT changed when the program halts", async () => {
+    const nextFrame = stubFrames();
+    const playground = await mount("ld a,5\nhalt");
+
+    button(playground, "Lancer").click();
+    nextFrame();
+
+    expect(button(playground, "Lancer")).toBeTruthy();
+    expect(marked(playground)).toEqual(["PC"]);
+  });
+
   it("lists the program and marks the instruction at PC", async () => {
     const playground = await mount("org #100\nld a,5\nhalt");
 
@@ -150,30 +215,16 @@ describe("<z80-playground>", () => {
   });
 
   it("runs 200 instructions a frame, even after a quick pause and run", async () => {
-    const frames = new Map<number, FrameRequestCallback>();
-    let lastRequest = 0;
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      frames.set(++lastRequest, callback);
-      return lastRequest;
-    });
-    vi.stubGlobal("cancelAnimationFrame", (request: number) =>
-      frames.delete(request),
-    );
-    try {
-      const playground = await mount("ld hl,0\nloop: inc hl\njr loop");
+    const nextFrame = stubFrames();
+    const playground = await mount("ld hl,0\nloop: inc hl\njr loop");
 
-      button(playground, "Lancer").click();
-      button(playground, "Pause").click();
-      button(playground, "Lancer").click();
-      const nextFrame = [...frames.values()];
-      frames.clear();
-      for (const callback of nextFrame) callback(0);
+    button(playground, "Lancer").click();
+    button(playground, "Pause").click();
+    button(playground, "Lancer").click();
+    nextFrame();
 
-      // One LD, then 199 instructions that alternate INC and JR.
-      expect(register(playground, "HL")).toBe("#0064");
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    // One LD, then 199 instructions that alternate INC and JR.
+    expect(register(playground, "HL")).toBe("#0064");
   });
 
   it("starts the program again on reset", async () => {
@@ -185,6 +236,7 @@ describe("<z80-playground>", () => {
 
     expect(register(playground, "PC")).toBe("#0000");
     expect(register(playground, "AF")).toBe("#FFFF");
+    expect(marked(playground)).toEqual([]);
   });
 
   it("paints the border black until a program writes to port #FE", async () => {
