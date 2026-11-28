@@ -1,12 +1,16 @@
 // @vitest-environment happy-dom
 import { forEachDiagnostic } from "@codemirror/lint";
 import { EditorView } from "@codemirror/view";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { mount, wasm } from "./test-page.ts";
 import { definePlayground } from "./z80-playground.ts";
 
 beforeAll(() => {
   definePlayground({ wasm: async () => wasm });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 function button(playground: HTMLElement, label: RegExp | string) {
@@ -128,34 +132,26 @@ describe("<z80-playground>", () => {
 
   it("marks nothing while the program runs, then the last step once it stops", async () => {
     const nextFrame = stubFrames();
-    try {
-      const playground = await mount("ld hl,0\nloop: inc hl\njr loop");
+    const playground = await mount("ld hl,0\nloop: inc hl\njr loop");
 
-      button(playground, "Lancer").click();
-      nextFrame();
-      expect(marked(playground)).toEqual([]);
+    button(playground, "Lancer").click();
+    nextFrame();
+    expect(marked(playground)).toEqual([]);
 
-      // The frame ended on INC HL.
-      button(playground, "Pause").click();
-      expect(marked(playground)).toEqual(["HL", "PC"]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    // The frame ended on INC HL.
+    button(playground, "Pause").click();
+    expect(marked(playground)).toEqual(["HL", "PC"]);
   });
 
   it("marks what HALT changed when the program halts", async () => {
     const nextFrame = stubFrames();
-    try {
-      const playground = await mount("ld a,5\nhalt");
+    const playground = await mount("ld a,5\nhalt");
 
-      button(playground, "Lancer").click();
-      nextFrame();
+    button(playground, "Lancer").click();
+    nextFrame();
 
-      expect(button(playground, "Lancer")).toBeTruthy();
-      expect(marked(playground)).toEqual(["PC"]);
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    expect(button(playground, "Lancer")).toBeTruthy();
+    expect(marked(playground)).toEqual(["PC"]);
   });
 
   it("lists the program and marks the instruction at PC", async () => {
@@ -201,19 +197,15 @@ describe("<z80-playground>", () => {
 
   it("runs 200 instructions a frame, even after a quick pause and run", async () => {
     const nextFrame = stubFrames();
-    try {
-      const playground = await mount("ld hl,0\nloop: inc hl\njr loop");
+    const playground = await mount("ld hl,0\nloop: inc hl\njr loop");
 
-      button(playground, "Lancer").click();
-      button(playground, "Pause").click();
-      button(playground, "Lancer").click();
-      nextFrame();
+    button(playground, "Lancer").click();
+    button(playground, "Pause").click();
+    button(playground, "Lancer").click();
+    nextFrame();
 
-      // One LD, then 199 instructions that alternate INC and JR.
-      expect(register(playground, "HL")).toBe("#0064");
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    // One LD, then 199 instructions that alternate INC and JR.
+    expect(register(playground, "HL")).toBe("#0064");
   });
 
   it("starts the program again on reset", async () => {

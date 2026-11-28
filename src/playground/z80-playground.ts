@@ -124,7 +124,7 @@ const langOf = (element: Element): Lang =>
     : "en";
 
 /** A value of the CPU, marked when the last step changed it. */
-interface Shown {
+interface CellValue {
   readonly value: string;
   readonly changed: boolean;
 }
@@ -139,9 +139,9 @@ function table(names: readonly string[]) {
     row.append(header);
     return row.insertCell();
   });
-  const show = (shown: readonly Shown[]) =>
+  const show = (values: readonly CellValue[]) =>
     cells.forEach((cell, i) => {
-      const { value = "", changed = false } = shown[i] ?? {};
+      const { value = "", changed = false } = values[i] ?? {};
       if (!changed) {
         cell.textContent = value;
         return;
@@ -242,17 +242,17 @@ export function definePlayground({
         draw();
         const snapshot = machine.snapshot();
         // A mark that changes at each frame would only flicker.
-        const marks = frameRequest === undefined;
+        const stopped = frameRequest === undefined;
         registers.show(
           REGISTERS.map((name) => ({
             value: hex(snapshot.registers[name], 4),
-            changed: marks && snapshot.changed.registers.has(name),
+            changed: stopped && snapshot.changed.registers.has(name),
           })),
         );
         flags.show(
           FLAGS.map((flag) => ({
             value: snapshot.flags[flag] ? "1" : "0",
-            changed: marks && snapshot.changed.flags.has(flag),
+            changed: stopped && snapshot.changed.flags.has(flag),
           })),
         );
         for (const { address, item } of lines) {

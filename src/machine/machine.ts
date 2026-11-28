@@ -33,15 +33,12 @@ const STATE_LENGTH = 20;
 
 export type Registers = Readonly<Record<(typeof WORD_NAMES)[number], number>>;
 
-/** The documented flags of F, from bit 7 to bit 0; bits 5 and 3 are left out. */
-export interface Flags {
-  readonly S: boolean;
-  readonly Z: boolean;
-  readonly H: boolean;
-  readonly PV: boolean;
-  readonly N: boolean;
-  readonly C: boolean;
-}
+/** The documented flags of F and their bit; bits 5 and 3 are left out. */
+const FLAG_BITS = { S: 7, Z: 6, H: 4, PV: 2, N: 1, C: 0 } as const;
+
+export type Flags = Readonly<Record<keyof typeof FLAG_BITS, boolean>>;
+
+const FLAG_NAMES = Object.keys(FLAG_BITS) as (keyof Flags)[];
 
 /** An instruction stored in memory, as the listing shows it. */
 export interface ListingLine {
@@ -91,25 +88,20 @@ export interface Machine {
   readonly screen: Uint8Array;
 }
 
-/**
- * The easyZ80 machine (ADR 0002) over cell80. The browser cannot compile more
- * than 4 KB synchronously on the main thread, hence the promise (ADR 0001).
- */
-const FLAG_BITS = { S: 7, Z: 6, H: 4, PV: 2, N: 1, C: 0 } as const;
-
 const flagsOf = (af: number) =>
   Object.fromEntries(
-    Object.entries(FLAG_BITS).map(([flag, bit]) => [
-      flag,
-      (af & (1 << bit)) !== 0,
-    ]),
-  ) as unknown as Flags;
+    FLAG_NAMES.map((flag) => [flag, (af & (1 << FLAG_BITS[flag])) !== 0]),
+  ) as Flags;
 
 const registersOf = (words: Uint16Array) =>
   Object.fromEntries(
     WORD_NAMES.map((name, i) => [name, words[i] ?? 0]),
   ) as Registers;
 
+/**
+ * The easyZ80 machine (ADR 0002) over cell80. The browser cannot compile more
+ * than 4 KB synchronously on the main thread, hence the promise (ADR 0001).
+ */
 export async function createMachine(
   wasm: Uint8Array<ArrayBuffer>,
   { random = () => Math.floor(Math.random() * 256) }: MachineOptions = {},
@@ -216,9 +208,7 @@ export async function createMachine(
             WORD_NAMES.filter((name) => registers[name] !== previous[name]),
           ),
           flags: new Set(
-            (Object.keys(FLAG_BITS) as (keyof Flags)[]).filter(
-              (flag) => flags[flag] !== previousFlags[flag],
-            ),
+            FLAG_NAMES.filter((flag) => flags[flag] !== previousFlags[flag]),
           ),
         },
         halted: state[HALTED_SLOT] !== 0,
