@@ -24,6 +24,7 @@ const WORD_NAMES = [
   "pc",
 ] as const;
 const AF_SLOT = WORD_NAMES.indexOf("af");
+const R_SLOT = 13;
 const HALTED_SLOT = 19;
 const SCREEN_START = 0x4000;
 /** The screen's width and height, in pixels. */
@@ -36,6 +37,8 @@ const BORDER_PORT = RANDOM_PORT;
 const ECHO_PORT = 0xfd;
 const KEY_PORT = 0xff;
 const STATE_LENGTH = 20;
+/** The bytes that the memory window shows. */
+export const WINDOW_SIZE = 16;
 
 export type Registers = Readonly<Record<(typeof WORD_NAMES)[number], number>>;
 
@@ -53,10 +56,20 @@ export interface ListingLine {
   readonly text: string;
 }
 
-/** The registers and flags whose value differs, in the order of `Registers` and `Flags`. */
+/**
+ * The registers and flags whose value differs, in the order of `Registers` and
+ * `Flags`, and the positions in the memory window of the bytes that differ.
+ */
 export interface Changes {
   readonly registers: readonly (keyof Registers)[];
   readonly flags: readonly (keyof Flags)[];
+  readonly memory: readonly number[];
+}
+
+/** Bytes of memory, from `address` on. */
+export interface MemoryWindow {
+  readonly address: number;
+  readonly bytes: readonly number[];
 }
 
 export interface Snapshot {
@@ -64,6 +77,10 @@ export interface Snapshot {
   readonly flags: Flags;
   /** What the last instruction changed; nothing since `load`. */
   readonly changed: Changes;
+  /** The refresh register, never in `changed`: it moves at each instruction. */
+  readonly r: number;
+  /** The bytes stored from the watched address. */
+  readonly memory: MemoryWindow;
   readonly halted: boolean;
   /** Instructions run since `load`. */
   readonly steps: number;
@@ -87,6 +104,8 @@ export interface Machine {
    * `key` is not one ASCII character, which port #FF cannot hold (ADR 0002).
    */
   pressKey(key: string): boolean;
+  /** Sets where the memory window of `snapshot` starts. */
+  watch(address: number): void;
   snapshot(): Snapshot;
   /** The instructions stored from `start` for `byteCount` bytes. */
   listing(start: number, byteCount: number): ListingLine[];
@@ -157,10 +176,21 @@ export async function createMachine(
     return state[HALTED_SLOT] !== 0;
   };
 
+  let watched = 0;
+  // Addresses wrap at #FFFF, as on the Z80.
+  const windowBytes = () =>
+    Array.from(
+      { length: WINDOW_SIZE },
+      (_, i) => memory[(watched + i) % MEMORY_SIZE] ?? 0,
+    );
+  // The window before the last instruction: copying all 64 KB at each step would cost too much (ADR 0008).
+  let windowBefore: readonly number[] = [];
+
   let steps = 0;
   const step = () => {
     if (isHalted()) return false;
     before.set(state);
+    windowBefore = windowBytes();
     cpu.step();
     steps++;
     return true;
@@ -189,12 +219,18 @@ export async function createMachine(
       state[WORD_NAMES.indexOf("pc")] = blocks[0]?.address ?? 0;
       cpu.write_state();
       before.set(state);
+      windowBefore = windowBytes();
       key = 0;
       border = 0;
       steps = 0;
     },
 
     step,
+
+    watch(address) {
+      watched = address;
+      windowBefore = windowBytes();
+    },
 
     run(count) {
       let ran = 0;
@@ -215,6 +251,7 @@ export async function createMachine(
         WORD_NAMES.map((name, i) => [name, state[i] ?? 0]),
       ) as Registers;
       const flipped = registers.af ^ (before[AF_SLOT] ?? 0);
+      const bytes = windowBytes();
       return {
         registers,
         flags: flagsOf(registers.af),
@@ -223,6 +260,14 @@ export async function createMachine(
           flags: FLAG_NAMES.filter(
             (flag) => (flipped & (1 << FLAG_BITS[flag])) !== 0,
           ),
+          memory: bytes.flatMap((byte, i) =>
+            byte === windowBefore[i] ? [] : [i],
+          ),
+        },
+        r: state[R_SLOT] ?? 0,
+        memory: {
+          address: watched,
+          bytes,
         },
         halted: state[HALTED_SLOT] !== 0,
         steps,

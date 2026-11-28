@@ -72,7 +72,7 @@ const REGISTERS = [
   "pc",
 ] as const satisfies readonly (keyof Registers)[];
 
-const NO_CHANGES: Changes = { registers: [], flags: [] };
+const NO_CHANGES: Changes = { registers: [], flags: [], memory: [] };
 
 // easy6502's palette, so the colours match its tutorial.
 const PALETTE = [
