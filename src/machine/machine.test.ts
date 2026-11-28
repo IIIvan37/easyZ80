@@ -205,6 +205,15 @@ describe("machine", () => {
     expect(machine.snapshot().changed.memory).toEqual([]);
   });
 
+  it("marks no byte after a load, even where the new program differs", async () => {
+    const machine = await machineRunning("ld a,1\nhalt");
+    machine.step();
+
+    machine.load(assemble("ld a,2\nhalt").blocks);
+
+    expect(machine.snapshot().changed.memory).toEqual([]);
+  });
+
   it("keeps the watched address across a load", async () => {
     const machine = await machineRunning("halt");
     machine.watch(0xfff0);

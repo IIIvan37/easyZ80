@@ -129,17 +129,11 @@ const INSTRUCTIONS_PER_FRAME = 200;
 const hex = (value: number, digits: number) =>
   `#${value.toString(16).toUpperCase().padStart(digits, "0")}`;
 
-/** The address of the `memory` attribute, `#FFF0` or `65520`; undefined when it holds none. */
-function attributeAddress(text: string | null) {
-  const match = /^(?:#([0-9a-f]{1,4})|(\d{1,5}))$/i.exec(text ?? "");
-  const address = match?.[1]
-    ? Number.parseInt(match[1], 16)
-    : Number(match?.[2] ?? Number.NaN);
-  return address <= 0xffff ? address : undefined;
-}
-
-/** The address a reader types: 1 to 4 hexadecimal digits, `#` optional; undefined when it is not one. */
-function typedAddress(text: string) {
+/**
+ * An address as the `memory` attribute and the field read it: 1 to 4
+ * hexadecimal digits, `#` optional; undefined when the text holds none.
+ */
+function parseAddress(text: string) {
   const digits = /^#?([0-9a-f]{1,4})$/i.exec(text.trim())?.[1];
   return digits === undefined ? undefined : Number.parseInt(digits, 16);
 }
@@ -290,7 +284,7 @@ export function definePlayground({
 
       const memory = memoryTable();
       // Once set, by the attribute or by the reader, the address outlives reset and edits.
-      let watched = attributeAddress(this.getAttribute("memory"));
+      let watched = parseAddress(this.getAttribute("memory") ?? "");
       const addressField = document.createElement("input");
       addressField.spellcheck = false;
       const addressLabel = document.createElement("label");
@@ -301,7 +295,7 @@ export function definePlayground({
         addressField.removeAttribute("aria-invalid");
       };
       addressField.addEventListener("change", () => {
-        const address = typedAddress(addressField.value);
+        const address = parseAddress(addressField.value);
         if (address === undefined) {
           addressField.setAttribute("aria-invalid", "true");
           return;

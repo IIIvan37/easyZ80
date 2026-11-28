@@ -37,7 +37,7 @@ easyZ80 runs in the browser, through a bundler that handles CSS imports and `new
 
 ## Memory view
 
-Next to the registers, the playground shows 16 bytes of memory. They start at the program's first address, or at the address of the `memory` attribute, written `#FFF0` or `65520`. The reader can type another address in the field above the bytes:
+Next to the registers, the playground shows 16 bytes of memory. They start at the program's first address, or at the address of the `memory` attribute: 1 to 4 hexadecimal digits, `#` optional. The reader can type another address, written the same way, in the field above the bytes:
 
 ```html
 <z80-playground memory="#FFF0"><pre>
