@@ -11,4 +11,3 @@ The playground marks each register and flag that the last step changed. The memo
 
 - The machine must know the window: `watch(address)` sets it. `load` keeps it.
 - A window that starts to be watched marks nothing: the machine has no copy of its bytes from before the last step.
-- R is shown but never marked: it changes at each instruction, so its mark would carry no information.

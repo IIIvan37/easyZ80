@@ -5,6 +5,7 @@ import {
   FLAG_NAMES,
   type Registers,
   SCREEN_SIZE,
+  type Snapshot,
   WINDOW_SIZE,
 } from "../machine/machine.ts";
 import { explain, type Lang } from "./messages.ts";
@@ -78,12 +79,6 @@ const REGISTER_ROWS = [
   ["pc"],
 ] as const satisfies readonly (readonly (keyof Registers)[])[];
 
-const REGISTERS = REGISTER_ROWS.flat();
-
-/** How the page names a register: `afPrime` is AF'. */
-const registerName = (name: keyof Registers) =>
-  name.replace("Prime", "'").toUpperCase();
-
 const NO_CHANGES: Changes = { registers: [], flags: [], memory: [] };
 
 // easy6502's palette, so the colours match its tutorial.
@@ -128,6 +123,34 @@ const INSTRUCTIONS_PER_FRAME = 200;
 
 const hex = (value: number, digits: number) =>
   `#${value.toString(16).toUpperCase().padStart(digits, "0")}`;
+
+/** A byte as the listing and the memory view show it: two digits, no `#`. */
+const byteHex = (byte: number) => hex(byte, 2).slice(1);
+
+/** A cell of the register table: its name, and how to read its value. */
+interface RegisterCell {
+  readonly name: string;
+  readonly read: (snapshot: Snapshot, changed: Changes) => CellValue;
+}
+
+const wordCell = (key: keyof Registers): RegisterCell => ({
+  name: key.replace("Prime", "'").toUpperCase(),
+  read: (snapshot, changed) => ({
+    value: hex(snapshot.registers[key], 4),
+    changed: changed.registers.includes(key),
+  }),
+});
+
+/** The register table, row by row; R closes it, never marked: it moves at each instruction. */
+const REGISTER_TABLE: readonly (readonly RegisterCell[])[] = [
+  ...REGISTER_ROWS.map((row) => row.map(wordCell)),
+  [
+    {
+      name: "R",
+      read: (snapshot) => ({ value: hex(snapshot.r, 2), changed: false }),
+    },
+  ],
+];
 
 /**
  * An address as the `memory` attribute and the field read it: 1 to 4
@@ -198,10 +221,10 @@ function memoryTable() {
     return { header, cells };
   });
   const show = (address: number, bytes: readonly CellValue[]) =>
-    rows.forEach(({ header, cells }, r) => {
-      header.textContent = hex((address + r * BYTES_PER_ROW) & 0xffff, 4);
+    rows.forEach(({ header, cells }, row) => {
+      header.textContent = hex((address + row * BYTES_PER_ROW) & 0xffff, 4);
       cells.forEach((cell, i) => {
-        fill(cell, bytes[r * BYTES_PER_ROW + i]);
+        fill(cell, bytes[row * BYTES_PER_ROW + i]);
       });
     });
   return { element, show };
@@ -274,10 +297,9 @@ export function definePlayground({
       const errors = document.createElement("ul");
       errors.setAttribute("role", "alert");
       errors.className = "z80-errors";
-      const registers = table([
-        ...REGISTER_ROWS.map((row) => row.map(registerName)),
-        ["R"],
-      ]);
+      const registers = table(
+        REGISTER_TABLE.map((row) => row.map(({ name }) => name)),
+      );
       const flags = table(
         FLAG_NAMES.map((flag) => [flag === "PV" ? "P/V" : flag]),
       );
@@ -338,17 +360,13 @@ export function definePlayground({
         // A mark that changes at each frame would only flicker.
         const changed =
           frameRequest === undefined ? snapshot.changed : NO_CHANGES;
-        registers.show([
-          ...REGISTERS.map((name) => ({
-            value: hex(snapshot.registers[name], 4),
-            changed: changed.registers.includes(name),
-          })),
-          { value: hex(snapshot.r, 2), changed: false },
-        ]);
+        registers.show(
+          REGISTER_TABLE.flat().map(({ read }) => read(snapshot, changed)),
+        );
         memory.show(
           snapshot.memory.address,
           snapshot.memory.bytes.map((byte, i) => ({
-            value: hex(byte, 2).slice(1),
+            value: byteHex(byte),
             changed: changed.memory.includes(i),
           })),
         );
@@ -420,10 +438,7 @@ export function definePlayground({
             item.append(
               span("address", hex(line.address, 4)),
               " ",
-              span(
-                "bytes",
-                line.bytes.map((b) => hex(b, 2).slice(1)).join(" "),
-              ),
+              span("bytes", line.bytes.map(byteHex).join(" ")),
               " ",
               span("instruction", line.text),
             );

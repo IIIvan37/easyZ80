@@ -24,7 +24,7 @@ const WORD_NAMES = [
   "pc",
 ] as const;
 const AF_SLOT = WORD_NAMES.indexOf("af");
-const R_SLOT = 13;
+const R_SLOT = WORD_NAMES.length + 1;
 const HALTED_SLOT = 19;
 const SCREEN_START = 0x4000;
 /** The screen's width and height, in pixels. */
@@ -176,32 +176,30 @@ export async function createMachine(
     return state[HALTED_SLOT] !== 0;
   };
 
-  let watched = 0;
   // Addresses wrap at #FFFF, as on the Z80.
+  const peek = (address: number) => memory[address % MEMORY_SIZE] ?? 0;
+
+  let watched = 0;
   const windowBytes = () =>
-    Array.from(
-      { length: WINDOW_SIZE },
-      (_, i) => memory[(watched + i) % MEMORY_SIZE] ?? 0,
-    );
+    Array.from({ length: WINDOW_SIZE }, (_, i) => peek(watched + i));
   // The window before the last instruction: copying all 64 KB at each step would cost too much (ADR 0008).
-  let windowBefore: readonly number[] = [];
+  const windowBefore = new Uint8Array(WINDOW_SIZE);
+  const copyWindow = () => {
+    for (let i = 0; i < WINDOW_SIZE; i++) windowBefore[i] = peek(watched + i);
+  };
 
   let steps = 0;
   const step = () => {
     if (isHalted()) return false;
     before.set(state);
-    windowBefore = windowBytes();
+    copyWindow();
     cpu.step();
     steps++;
     return true;
   };
 
   const disassemble = (address: number): Instruction =>
-    decode(
-      disassembler,
-      address,
-      (i) => memory[(address + i) % MEMORY_SIZE] ?? 0,
-    );
+    decode(disassembler, address, (i) => peek(address + i));
 
   return {
     screen: memory.subarray(SCREEN_START, SCREEN_START + SCREEN_SIZE ** 2),
@@ -219,7 +217,7 @@ export async function createMachine(
       state[WORD_NAMES.indexOf("pc")] = blocks[0]?.address ?? 0;
       cpu.write_state();
       before.set(state);
-      windowBefore = windowBytes();
+      copyWindow();
       key = 0;
       border = 0;
       steps = 0;
@@ -229,7 +227,7 @@ export async function createMachine(
 
     watch(address) {
       watched = address;
-      windowBefore = windowBytes();
+      copyWindow();
     },
 
     run(count) {

@@ -145,7 +145,7 @@ describe("<z80-playground>", () => {
       "Ligne 2 : MOV n'est pas une instruction du Z80.",
     ]);
 
-    const en = await mount("ld a,300", "en-GB");
+    const en = await mount("ld a,300", { lang: "en-GB" });
     expect(errors(en)).toEqual([
       "Line 1: 300 does not fit in a byte, which holds 0 to 255.",
     ]);
@@ -153,7 +153,7 @@ describe("<z80-playground>", () => {
   });
 
   it("reads the page's language whatever its case", async () => {
-    const playground = await mount("halt", "FR-CA");
+    const playground = await mount("halt", { lang: "FR-CA" });
 
     expect(button(playground, "Pas à pas")).toBeTruthy();
   });
@@ -210,8 +210,8 @@ describe("<z80-playground>", () => {
   it.each(["#FFF0", "fff0"])(
     "shows the memory from the address of its memory attribute: %s",
     async (address) => {
-      const playground = await mount("ld bc,#0507\npush bc\nhalt", "fr", {
-        memory: address,
+      const playground = await mount("ld bc,#0507\npush bc\nhalt", {
+        attributes: { memory: address },
       });
 
       button(playground, "Pas à pas").click();
@@ -229,7 +229,10 @@ describe("<z80-playground>", () => {
     expect(addressField(await mount("halt")).value).toBe("#0000");
 
     // The attribute reads an address as the field does: 1000 is #1000.
-    const fromAttribute = await mount("halt", "en", { memory: "1000" });
+    const fromAttribute = await mount("halt", {
+      lang: "en",
+      attributes: { memory: "1000" },
+    });
     expect(addressField(fromAttribute, "Memory").value).toBe("#1000");
   });
 
@@ -265,7 +268,9 @@ describe("<z80-playground>", () => {
   );
 
   it("keeps the address typed across a reset and an edit of the code", async () => {
-    const playground = await mount("halt", "fr", { memory: "#4000" });
+    const playground = await mount("halt", {
+      attributes: { memory: "#4000" },
+    });
     typeAddress(playground, "#FFF0");
 
     button(playground, "Remise à zéro").click();
@@ -289,7 +294,7 @@ describe("<z80-playground>", () => {
   });
 
   it("starts the memory view at the program when its memory attribute holds no address", async () => {
-    const playground = await mount("halt", "fr", { memory: "sp" });
+    const playground = await mount("halt", { attributes: { memory: "sp" } });
 
     expect(memoryRows(playground)[0]).toMatch(/^#0000 76 /);
   });

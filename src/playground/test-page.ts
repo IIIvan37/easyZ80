@@ -10,8 +10,13 @@ export const wasm = readFileSync(
 /** A playground as the blog writes it: the highlighted code in a <pre>. */
 export async function mount(
   source: string,
-  lang = "fr",
-  attributes: Readonly<Record<string, string>> = {},
+  {
+    lang = "fr",
+    attributes = {},
+  }: {
+    readonly lang?: string;
+    readonly attributes?: Readonly<Record<string, string>>;
+  } = {},
 ) {
   const page = document.createElement("div");
   page.lang = lang;
