@@ -36,7 +36,7 @@ describe("explain", () => {
     ],
     [
       { line: 1, kind: "displacement-out-of-range", displacement: 200 },
-      "Le décalage 200 sort de -128 à 127.",
+      "Le déplacement 200 sort de -128 à 127.",
       "The displacement 200 is outside -128 to 127.",
     ],
     [

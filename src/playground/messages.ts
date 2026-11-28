@@ -22,7 +22,7 @@ const fr: Sentences = {
   "jump-too-far": ({ distance }) =>
     `La cible est à ${distance} octets : JR et DJNZ vont de -128 à 127. JP va partout.`,
   "displacement-out-of-range": ({ displacement }) =>
-    `Le décalage ${displacement} sort de -128 à 127.`,
+    `Le déplacement ${displacement} sort de -128 à 127.`,
   "misplaced-org": () =>
     "org vient une seule fois, avant la première instruction ou donnée.",
   "unknown-label": ({ label }) => `Le label ${label} n'est défini nulle part.`,
