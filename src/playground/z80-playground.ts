@@ -100,6 +100,21 @@ const PALETTE = [
   "#bbbbbb",
 ];
 
+/**
+ * The keys that scroll the page. Port #FF never sees them (ADR 0002), but the
+ * screen keeps them while it has the focus.
+ */
+const SCROLL_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+]);
+
 /** Fast enough to draw, slow enough to watch. */
 const INSTRUCTIONS_PER_FRAME = 200;
 
@@ -210,8 +225,7 @@ export function definePlayground({
       screen.tabIndex = 0;
       screen.addEventListener("keydown", (event) => {
         if (event.ctrlKey || event.metaKey || event.altKey) return;
-        // Port #FF never sees the arrows (ADR 0002), but they must not scroll the page either.
-        if (machine.pressKey(event.key) || event.key.startsWith("Arrow"))
+        if (machine.pressKey(event.key) || SCROLL_KEYS.has(event.key))
           event.preventDefault();
       });
       // happy-dom has no 2D context: the screen is then left blank.

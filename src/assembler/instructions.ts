@@ -48,6 +48,8 @@ const is = (name: string): Operand => among([name]);
 
 /** The 8-bit registers, in the order of their code in an opcode; (HL) is 6. */
 const r = among(["B", "C", "D", "E", "H", "L", "(HL)", "A"]);
+/** The 8-bit registers without (HL): the forms where (HL) would mean another instruction. */
+const r8 = among(["B", "C", "D", "E", "H", "L", undefined, "A"]);
 /** The register pairs of LD, INC, DEC and ADD. */
 const rp = among(["BC", "DE", "HL", "SP"]);
 /** The register pairs of PUSH and POP. */
@@ -197,9 +199,6 @@ const bitForms = (["BIT", "RES", "SET"] as const).map(
   }),
 );
 
-/** The 8-bit registers that IN r,(C) and OUT (C),r accept: not (HL). */
-const rIo = among(["B", "C", "D", "E", "H", "L", undefined, "A"]);
-
 const ed = (mnemonic: string, opcode: number) => alone(mnemonic, 0xed, opcode);
 const edForms: Form[] = [
   ed("NEG", 0x44),
@@ -258,12 +257,12 @@ const edForms: Form[] = [
   },
   {
     mnemonic: "IN",
-    operands: [rIo, is("(C)")],
+    operands: [r8, is("(C)")],
     encode: ([d = 0]) => [0xed, 0x40 | (d << 3)],
   },
   {
     mnemonic: "OUT",
-    operands: [is("(C)"), rIo],
+    operands: [is("(C)"), r8],
     encode: ([, s = 0]) => [0xed, 0x41 | (s << 3)],
   },
 ];
@@ -291,11 +290,17 @@ const FORMS: readonly Form[] = [
   { mnemonic: "LD", operands: [is("A"), is("(BC)")], encode: () => [0x0a] },
   { mnemonic: "LD", operands: [is("A"), is("(DE)")], encode: () => [0x1a] },
   { mnemonic: "LD", operands: [is("SP"), is("HL")], encode: () => [0xf9] },
-  {
-    mnemonic: "LD",
-    operands: [r, r],
-    encode: ([d = 0, s = 0]) => [0x40 | (d << 3) | s],
-  },
+  // (HL),(HL) would be 0x76, the opcode of HALT: one side at least is a register.
+  ...[
+    [r8, r],
+    [r, r8],
+  ].map(
+    (operands): Form => ({
+      mnemonic: "LD",
+      operands,
+      encode: ([d = 0, s = 0]) => [0x40 | (d << 3) | s],
+    }),
+  ),
   {
     mnemonic: "LD",
     operands: [r, byte],
@@ -469,9 +474,6 @@ export function encodeInstruction(
     }
     return operand;
   });
-  // No LD copies memory to memory: LD r,r' would give (HL),(HL) the opcode of HALT.
-  if (mnemonic === "LD" && asHl.every((operand) => operand === "(HL)"))
-    return { kind: "wrong-operands", mnemonic };
   if (prefix === undefined) return encodeForm(mnemonic, operands, address);
 
   // IX or IY cannot stand next to HL, H or L, unless the index is displaced:
