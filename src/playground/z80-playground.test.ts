@@ -27,6 +27,12 @@ function register(playground: HTMLElement, name: string) {
   return header?.nextElementSibling?.textContent;
 }
 
+function screenOf(playground: HTMLElement) {
+  const screen = playground.querySelector("canvas");
+  if (!screen) throw new Error("No screen");
+  return screen;
+}
+
 function errors(playground: HTMLElement) {
   return [...playground.querySelectorAll("[role=alert] li")].map(
     (li) => li.textContent,
@@ -218,15 +224,13 @@ describe("<z80-playground>", () => {
     expect(document.activeElement).toBe(playground.querySelector("canvas"));
   });
 
-  // Issue #2: the page below the playground stays where the reader left it.
   it("does not scroll the page to the screen when the program starts", async () => {
     const playground = await mount("loop: in a,(#FF)\njr loop");
-    const screen = playground.querySelector("canvas");
-    if (!screen) throw new Error("No screen");
-    const focus = vi.spyOn(screen, "focus");
+    const focus = vi.spyOn(screenOf(playground), "focus");
 
     button(playground, "Lancer").click();
 
+    // happy-dom does not scroll: the test can only check what the screen asks for.
     expect(focus).toHaveBeenCalledWith({ preventScroll: true });
   });
 
@@ -236,7 +240,7 @@ describe("<z80-playground>", () => {
       const playground = await mount("halt");
       const press = new KeyboardEvent("keydown", { key, cancelable: true });
 
-      playground.querySelector("canvas")?.dispatchEvent(press);
+      screenOf(playground).dispatchEvent(press);
 
       expect(press.defaultPrevented).toBe(true);
     },

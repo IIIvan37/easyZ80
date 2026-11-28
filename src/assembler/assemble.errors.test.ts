@@ -24,7 +24,7 @@ describe("assemble, mistakes of a beginner", () => {
     [" ld bc\n", "LD"],
     [" add ix,hl\n", "ADD"],
     [" ex de,ix\n", "EX"],
-    // Issue #1: these forms fell on the bytes of another instruction.
+    // Without the error, these forms would emit the bytes of another instruction.
     [" jp (ix+3)\n", "JP"],
     [" jp (iy+3)\n", "JP"],
     [" ld (hl),(hl)\n", "LD"],
