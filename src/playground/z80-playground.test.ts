@@ -86,6 +86,24 @@ function stubFrames() {
   };
 }
 
+/**
+ * Gives the listing a layout, which happy-dom does not compute: a view 2 lines
+ * high, lines of 20px, placed by the listing's scrollTop.
+ */
+function stubListingLayout(playground: HTMLElement) {
+  const listing = playground.querySelector("ol");
+  if (!listing) throw new Error("No listing");
+  const rect = (top: number, height: number) =>
+    ({ top, bottom: top + height, height }) as DOMRect;
+  vi.spyOn(listing, "getBoundingClientRect").mockReturnValue(rect(0, 40));
+  Object.defineProperty(listing, "clientHeight", { value: 40 });
+  for (const [i, line] of [...listing.children].entries())
+    vi.spyOn(line, "getBoundingClientRect").mockImplementation(() =>
+      rect(20 * i - listing.scrollTop, 20),
+    );
+  return listing;
+}
+
 /** The colour the page gives to the machine's border. */
 function border(playground: HTMLElement) {
   return playground.querySelector("canvas")?.style.borderColor;
@@ -432,6 +450,45 @@ describe("<z80-playground>", () => {
     expect(playground.querySelector("[aria-current]")?.textContent).toContain(
       "HALT",
     );
+  });
+
+  it("scrolls the listing to the instruction at PC when a step leaves the view", async () => {
+    const playground = await mount("nop\nnop\nnop\nnop\nhalt");
+    const listing = stubListingLayout(playground);
+
+    button(playground, "Pas à pas").click();
+    expect(listing.scrollTop).toBe(0);
+
+    button(playground, "Pas à pas").click();
+    expect(listing.scrollTop).toBe(20);
+
+    button(playground, "Remise à zéro").click();
+    expect(listing.scrollTop).toBe(0);
+  });
+
+  it("scrolls the listing only once the program pauses", async () => {
+    const nextFrame = stubFrames();
+    const playground = await mount("nop\nnop\nnop\nloop: jr loop");
+    const listing = stubListingLayout(playground);
+
+    button(playground, "Lancer").click();
+    nextFrame();
+    expect(listing.scrollTop).toBe(0);
+
+    button(playground, "Pause").click();
+    expect(listing.scrollTop).toBe(40);
+  });
+
+  it("leaves the listing where the reader scrolled it while PC stays", async () => {
+    const playground = await mount("nop\nnop\nnop\nnop\nhalt");
+    const listing = stubListingLayout(playground);
+    button(playground, "Pas à pas").click();
+    button(playground, "Pas à pas").click();
+
+    listing.scrollTop = 0;
+    typeAddress(playground, "#10");
+
+    expect(listing.scrollTop).toBe(0);
   });
 
   it("runs until the program halts", async () => {
