@@ -5,7 +5,7 @@ The playground marks each register and flag that the last step changed. The memo
 ## Considered options
 
 - **A journal of the writes**: cell80 writes memory directly in the wasm memory, with no callback. A journal would need a change in cell80 (z80-tdd, ADR 0001).
-- **A copy of the 64 KB at each step**: 65 536 bytes copied for each instruction, 200 instructions a frame while the program runs.
+- **A copy of the 64 KB at each step**: 65 536 bytes copied for each instruction, 12 000 instructions a second while the program runs, 200 a frame at 60 Hz.
 
 ## Consequences
 

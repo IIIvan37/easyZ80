@@ -44,6 +44,8 @@ interface Texts {
   readonly reset: string;
   /** Names the field of the memory view's address. */
   readonly memory: string;
+  /** Names the count of instructions run since load. */
+  readonly steps: string;
   /** Puts the line number before an error's sentence. */
   readonly atLine: (line: number, sentence: string) => string;
 }
@@ -55,6 +57,7 @@ const TEXTS: Readonly<Record<Lang, Texts>> = {
     pause: "Pause",
     reset: "Remise à zéro",
     memory: "Mémoire",
+    steps: "Pas",
     atLine: (line, sentence) => `Ligne ${line} : ${sentence}`,
   },
   en: {
@@ -63,6 +66,7 @@ const TEXTS: Readonly<Record<Lang, Texts>> = {
     pause: "Pause",
     reset: "Reset",
     memory: "Memory",
+    steps: "Steps",
     atLine: (line, sentence) => `Line ${line}: ${sentence}`,
   },
 };
@@ -129,8 +133,12 @@ const SCROLL_KEYS = new Set([
   "End",
 ]);
 
-/** Fast enough to draw, slow enough to watch. */
-const INSTRUCTIONS_PER_FRAME = 200;
+/** Fast enough to draw, slow enough to watch: 200 per frame of a 60 Hz screen. */
+const INSTRUCTIONS_PER_SECOND = 12_000;
+/** A frame of a 60 Hz screen: the first frame of a run counts as one, and so does a hidden page. */
+const FRAME_MS = 1000 / 60;
+/** A longer gap between frames means the page was hidden: that time is not caught up. */
+const LONGEST_GAP_MS = 250;
 
 const hex = (value: number, digits: number) =>
   `#${value.toString(16).toUpperCase().padStart(digits, "0")}`;
@@ -152,16 +160,42 @@ const wordCell = (key: keyof Registers): RegisterCell => ({
   }),
 });
 
-/** The register table, row by row; R closes it, never marked: it moves at each instruction. */
-const REGISTER_TABLE: readonly (readonly RegisterCell[])[] = [
+/** A cell that moves at each instruction: it is never marked. */
+const movingCell = (
+  name: string,
+  read: (snapshot: Snapshot) => string,
+): RegisterCell => ({
+  name,
+  read: (snapshot) => ({ value: read(snapshot), changed: false }),
+});
+
+/** The register table, row by row; R and the steps close it. */
+const registerTable = (steps: string): readonly (readonly RegisterCell[])[] => [
   ...REGISTER_ROWS.map((row) => row.map(wordCell)),
-  [
-    {
-      name: "R",
-      read: (snapshot) => ({ value: hex(snapshot.r, 2), changed: false }),
-    },
-  ],
+  [movingCell("R", (snapshot) => hex(snapshot.r, 2))],
+  [movingCell(steps, (snapshot) => String(snapshot.steps))],
 ];
+
+/**
+ * The pace of one run: given the time of a frame, the count of instructions
+ * owed since the last frame. The time elapsed sets it, not the screen's rate.
+ */
+function pacer() {
+  let last: number | undefined;
+  // The fraction of an instruction not yet given, between -0.5 and 0.5.
+  let owed = 0;
+  return (time: number) => {
+    const elapsed =
+      last === undefined || time - last > LONGEST_GAP_MS
+        ? FRAME_MS
+        : time - last;
+    last = time;
+    owed += (elapsed * INSTRUCTIONS_PER_SECOND) / 1000;
+    const count = Math.round(owed);
+    owed -= count;
+    return count;
+  };
+}
 
 /**
  * An address as the `memory` attribute and the field read it: 1 to 4
@@ -308,9 +342,11 @@ export function definePlayground({
       const errors = document.createElement("ul");
       errors.setAttribute("role", "alert");
       errors.className = "z80-errors";
+      const registerRows = registerTable(texts.steps);
       const registers = table(
-        REGISTER_TABLE.map((row) => row.map(({ name }) => name)),
+        registerRows.map((row) => row.map(({ name }) => name)),
       );
+      const registerCells = registerRows.flat();
       registers.element.className = "z80-registers";
       const flags = table(
         FLAG_NAMES.map((flag) => [flag === "PV" ? "P/V" : flag]),
@@ -387,7 +423,7 @@ export function definePlayground({
         // A mark that changes at each frame would only flicker.
         const changed = paused ? snapshot.changed : NO_CHANGES;
         registers.show(
-          REGISTER_TABLE.flat().map(({ read }) => read(snapshot, changed)),
+          registerCells.map(({ read }) => read(snapshot, changed)),
         );
         memory.show(
           snapshot.memory.address,
@@ -423,9 +459,11 @@ export function definePlayground({
         frameRequest = undefined;
         drawAs(play, "run");
       };
-      const frame = () => {
-        if (machine.run(INSTRUCTIONS_PER_FRAME) < INSTRUCTIONS_PER_FRAME)
-          stop();
+      // Each Run starts a new pace.
+      let pace: ReturnType<typeof pacer>;
+      const frame = (time: number) => {
+        const count = pace(time);
+        if (machine.run(count) < count) stop();
         else frameRequest = requestAnimationFrame(frame);
         render();
       };
@@ -441,6 +479,7 @@ export function definePlayground({
           render();
           return;
         }
+        pace = pacer();
         frameRequest = requestAnimationFrame(frame);
         drawAs(play, "pause");
         // Clicking the button focused it: the keys of a running program go to the screen.
