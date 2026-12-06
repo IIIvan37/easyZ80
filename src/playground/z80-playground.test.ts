@@ -105,6 +105,15 @@ function screenOf(playground: HTMLElement) {
   return screen;
 }
 
+/** Whether the register table shows its secondary column (the CSS hides it otherwise). */
+function secondaryShown(playground: HTMLElement) {
+  return (
+    playground
+      .querySelector(".z80-machine")
+      ?.classList.contains("z80-secondary") ?? false
+  );
+}
+
 function errors(playground: HTMLElement) {
   return [...playground.querySelectorAll("[role=alert] li")].map(
     (li) => li.textContent,
@@ -176,6 +185,31 @@ describe("<z80-playground>", () => {
     expect(register(playground, "BC")).toBe("#0000");
     expect(register(playground, "BC'")).toBe("#0200");
     expect(marked(playground)).toEqual(["BC", "BC'", "PC"]);
+  });
+
+  it("shows the secondary registers only when the program uses EXX or EX AF,AF'", async () => {
+    expect(secondaryShown(await mount("halt"))).toBe(false);
+    expect(secondaryShown(await mount("; exx\nhalt"))).toBe(false);
+    expect(secondaryShown(await mount("exx\nhalt"))).toBe(true);
+    expect(secondaryShown(await mount("ex af,af'\nhalt"))).toBe(true);
+  });
+
+  it("keeps the secondary registers as they were while the code has errors", async () => {
+    const playground = await mount("exx\nhalt");
+    const view = await editorOf(playground);
+    const replace = (insert: string) =>
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert },
+      });
+
+    replace("mov a,b\nhalt");
+    expect(secondaryShown(playground)).toBe(true);
+
+    replace("halt");
+    expect(secondaryShown(playground)).toBe(false);
+
+    replace("exx\nmov a,b");
+    expect(secondaryShown(playground)).toBe(false);
   });
 
   it("shows R, but never marks it, as it moves at each instruction", async () => {

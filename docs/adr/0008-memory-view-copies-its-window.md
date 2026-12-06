@@ -11,3 +11,11 @@ The playground marks each register and flag that the last step changed. The memo
 
 - The machine must know the window: `watch(address)` sets it. `load` keeps it.
 - A window that starts to be watched marks nothing: the machine has no copy of its bytes from before the last step.
+
+## Layout of the views
+
+The memory view and R make the state column wider. Measured in Chromium, the screen, the state and a listing line of 4 bytes need 830px side by side. The blog's column is 46rem (736px) wide.
+
+- **The listing goes under the screen** when the playground is narrower than 52rem, by a container query. In the blog, this is always the case. On a wider page, the 3 columns stay side by side.
+- **The secondary registers show only when the program uses them**: when the listing of the assembled program holds `EXX` or `EX AF,AF'`. A comment does not count. While the code has errors, the column keeps its state, so that it does not come and go at each key. Only 2 of the 18 lessons use these registers. The memory view sets the width of the state column, so this rule makes the page simpler, not narrower.
+- **R and the memory view always show.**

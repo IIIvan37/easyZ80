@@ -67,6 +67,9 @@ const TEXTS: Readonly<Record<Lang, Texts>> = {
   },
 };
 
+/** The instructions that use the secondary registers, as the listing writes them. */
+const SECONDARY_INSTRUCTIONS = new Set(["EXX", "EX AF,AF'"]);
+
 /** The registers, row by row: a pair of the main set shares its row with its secondary. */
 const REGISTER_ROWS = [
   ["af", "afPrime"],
@@ -300,6 +303,7 @@ export function definePlayground({
       const registers = table(
         REGISTER_TABLE.map((row) => row.map(({ name }) => name)),
       );
+      registers.element.className = "z80-registers";
       const flags = table(
         FLAG_NAMES.map((flag) => [flag === "PV" ? "P/V" : flag]),
       );
@@ -329,7 +333,7 @@ export function definePlayground({
 
       const listing = document.createElement("ol");
       listing.className = "z80-listing";
-      let lines: { address: number; item: HTMLLIElement }[] = [];
+      let lines: { address: number; text: string; item: HTMLLIElement }[] = [];
 
       const screen = document.createElement("canvas");
       screen.width = SCREEN_SIZE;
@@ -418,7 +422,19 @@ export function definePlayground({
         render();
       });
 
+      const machineBox = box(
+        "z80-machine",
+        screen,
+        box(
+          "z80-state",
+          box("z80-cpu", registers.element, flags.element),
+          box("z80-memory", addressLabel, memory.element),
+        ),
+        listing,
+      );
+
       let assembly: Assembly;
+      let loaded = false;
       /** Assembles the code, loads it and shows its errors and listing. */
       const load = (source: string) => {
         assembly = assemble(source);
@@ -442,31 +458,25 @@ export function definePlayground({
               " ",
               span("instruction", line.text),
             );
-            return { address: line.address, item };
+            return { address: line.address, text: line.text, item };
           }),
         );
         listing.replaceChildren(...lines.map(({ item }) => item));
+        // While the reader types, a line with an error would show and hide the column at each key.
+        if (assembly.errors.length === 0 || !loaded)
+          machineBox.classList.toggle(
+            "z80-secondary",
+            lines.some(({ text }) => SECONDARY_INSTRUCTIONS.has(text)),
+          );
         // A program missing its faulty lines would mislead a beginner: it runs once fixed.
         for (const control of [step, play, reset])
           control.disabled = assembly.errors.length > 0;
+        loaded = true;
         render();
       };
 
       load(original);
-      this.append(
-        errors,
-        box("z80-toolbar", step, play, reset),
-        box(
-          "z80-machine",
-          screen,
-          box(
-            "z80-state",
-            box("z80-cpu", registers.element, flags.element),
-            box("z80-memory", addressLabel, memory.element),
-          ),
-          listing,
-        ),
-      );
+      this.append(errors, box("z80-toolbar", step, play, reset), machineBox);
 
       // Until CodeMirror loads, the <pre> shows the code the buttons run.
       const [{ basicSetup }, { EditorView }, { setDiagnostics }] = await editor;

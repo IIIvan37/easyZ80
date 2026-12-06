@@ -11,6 +11,7 @@ z80-playground {
   display: block;
   margin: 1.5rem 0;
   color-scheme: light dark;
+  container-type: inline-size;
 }
 
 z80-playground .cm-editor {
@@ -60,6 +61,18 @@ z80-playground canvas:focus-visible {
 z80-playground .z80-cpu {
   display: flex;
   gap: 1rem;
+}
+
+/* Columns 3 and 4 hold the secondary registers: shown only for a program that uses them. */
+z80-playground
+  .z80-machine:not(.z80-secondary)
+  .z80-registers
+  :is(th, td):nth-child(n + 3) {
+  display: none;
+}
+
+z80-playground .z80-registers th:nth-child(3) {
+  padding-left: 1rem;
 }
 
 z80-playground .z80-state {
@@ -129,6 +142,18 @@ z80-playground .z80-listing .bytes {
 z80-playground .z80-listing .bytes {
   display: inline-block;
   min-width: 11ch;
+}
+
+/* Measured in Chromium: screen, state and a listing line of 4 bytes take 830px side by side.
+   Narrower, as in the blog's 46rem column, the listing goes under them. */
+@container (width < 52rem) {
+  z80-playground .z80-machine {
+    grid-template-columns: var(--z80-screen-box) 1fr;
+  }
+
+  z80-playground .z80-listing {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 640px) {
