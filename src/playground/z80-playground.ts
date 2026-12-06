@@ -135,6 +135,7 @@ const SCROLL_KEYS = new Set([
 
 /** Fast enough to draw, slow enough to watch: 200 per frame of a 60 Hz screen. */
 const INSTRUCTIONS_PER_SECOND = 12_000;
+/** A frame of a 60 Hz screen: the first frame of a run counts as one, and so does a hidden page. */
 const FRAME_MS = 1000 / 60;
 /** A longer gap between frames means the page was hidden: that time is not caught up. */
 const LONGEST_GAP_MS = 250;
@@ -159,16 +160,43 @@ const wordCell = (key: keyof Registers): RegisterCell => ({
   }),
 });
 
-/** The register table, row by row; R closes it, never marked: it moves at each instruction. */
-const REGISTER_TABLE: readonly (readonly RegisterCell[])[] = [
+/** A cell that moves at each instruction: it is never marked. */
+const movingCell = (
+  name: string,
+  read: (snapshot: Snapshot) => string,
+): RegisterCell => ({
+  name,
+  read: (snapshot) => ({ value: read(snapshot), changed: false }),
+});
+
+/** The register table, row by row; R and the steps close it. */
+const registerTable = (steps: string): readonly (readonly RegisterCell[])[] => [
   ...REGISTER_ROWS.map((row) => row.map(wordCell)),
-  [
-    {
-      name: "R",
-      read: (snapshot) => ({ value: hex(snapshot.r, 2), changed: false }),
-    },
-  ],
+  [movingCell("R", (snapshot) => hex(snapshot.r, 2))],
+  [movingCell(steps, (snapshot) => String(snapshot.steps))],
 ];
+
+/**
+ * The pace of one run: given the time of a frame, the count of instructions
+ * owed since the run started. The time elapsed sets it, not the screen's rate.
+ */
+function pacer() {
+  let start: number | undefined;
+  let last = 0;
+  let given = 0;
+  return (time: number) => {
+    if (start === undefined) {
+      start = time - FRAME_MS;
+      last = start;
+    }
+    if (time - last > LONGEST_GAP_MS) start += time - last - FRAME_MS;
+    last = time;
+    const owed = Math.round(((time - start) * INSTRUCTIONS_PER_SECOND) / 1000);
+    const count = owed - given;
+    given = owed;
+    return count;
+  };
+}
 
 /**
  * An address as the `memory` attribute and the field read it: 1 to 4
@@ -315,11 +343,10 @@ export function definePlayground({
       const errors = document.createElement("ul");
       errors.setAttribute("role", "alert");
       errors.className = "z80-errors";
-      // The steps close the table, never marked: they move at each instruction.
-      const registers = table([
-        ...REGISTER_TABLE.map((row) => row.map(({ name }) => name)),
-        [texts.steps],
-      ]);
+      const registerCells = registerTable(texts.steps);
+      const registers = table(
+        registerCells.map((row) => row.map(({ name }) => name)),
+      );
       registers.element.className = "z80-registers";
       const flags = table(
         FLAG_NAMES.map((flag) => [flag === "PV" ? "P/V" : flag]),
@@ -395,10 +422,9 @@ export function definePlayground({
         const paused = frameRequest === undefined;
         // A mark that changes at each frame would only flicker.
         const changed = paused ? snapshot.changed : NO_CHANGES;
-        registers.show([
-          ...REGISTER_TABLE.flat().map(({ read }) => read(snapshot, changed)),
-          { value: String(snapshot.steps), changed: false },
-        ]);
+        registers.show(
+          registerCells.flat().map(({ read }) => read(snapshot, changed)),
+        );
         memory.show(
           snapshot.memory.address,
           snapshot.memory.bytes.map((byte, i) => ({
@@ -433,23 +459,10 @@ export function definePlayground({
         frameRequest = undefined;
         drawAs(play, "run");
       };
-      // The instructions owed since Run: the time elapsed sets them, not the screen's rate.
-      let runStart = 0;
-      let lastFrame: number | undefined;
-      let ranSinceStart = 0;
+      let pace = pacer();
       const frame = (time: number) => {
-        // The first frame counts as one frame of a 60 Hz screen.
-        lastFrame ??= runStart = time - FRAME_MS;
-        if (time - lastFrame > LONGEST_GAP_MS)
-          runStart += time - lastFrame - FRAME_MS;
-        lastFrame = time;
-        const owed = Math.round(
-          ((time - runStart) * INSTRUCTIONS_PER_SECOND) / 1000,
-        );
-        const count = owed - ranSinceStart;
-        const ran = machine.run(count);
-        ranSinceStart += ran;
-        if (ran < count) stop();
+        const count = pace(time);
+        if (machine.run(count) < count) stop();
         else frameRequest = requestAnimationFrame(frame);
         render();
       };
@@ -465,8 +478,7 @@ export function definePlayground({
           render();
           return;
         }
-        lastFrame = undefined;
-        ranSinceStart = 0;
+        pace = pacer();
         frameRequest = requestAnimationFrame(frame);
         drawAs(play, "pause");
         // Clicking the button focused it: the keys of a running program go to the screen.
