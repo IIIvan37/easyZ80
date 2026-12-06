@@ -68,10 +68,14 @@ function typeAddress(playground: HTMLElement, address: string) {
   return field;
 }
 
-/** Replaces requestAnimationFrame: each call of the returned function runs the frames requested so far. */
+/**
+ * Replaces requestAnimationFrame: each call of the returned function moves the
+ * clock on by `ms`, a 60 Hz frame by default, and runs the frames requested so far.
+ */
 function stubFrames() {
   const frames = new Map<number, FrameRequestCallback>();
   let lastRequest = 0;
+  let time = 0;
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     frames.set(++lastRequest, callback);
     return lastRequest;
@@ -79,10 +83,11 @@ function stubFrames() {
   vi.stubGlobal("cancelAnimationFrame", (request: number) =>
     frames.delete(request),
   );
-  return () => {
+  return (ms = 1000 / 60) => {
+    time += ms;
     const requested = [...frames.values()];
     frames.clear();
-    for (const callback of requested) callback(0);
+    for (const callback of requested) callback(time);
   };
 }
 
@@ -249,6 +254,49 @@ describe("<z80-playground>", () => {
     expect(marked(playground)).toEqual(["PC"]);
   });
 
+  it("shows the steps run since load, never marked, in the page's language", async () => {
+    const playground = await mount("nop\nnop\nhalt");
+
+    button(playground, "Pas à pas").click();
+    button(playground, "Pas à pas").click();
+    expect(register(playground, "Pas")).toBe("2");
+    expect(marked(playground)).toEqual(["PC"]);
+
+    button(playground, "Remise à zéro").click();
+    expect(register(playground, "Pas")).toBe("0");
+
+    const en = await mount("halt", { lang: "en" });
+    expect(register(en, "Steps")).toBe("0");
+  });
+
+  it("runs as many instructions in a second on a 120 Hz screen as on a 60 Hz one", async () => {
+    const stepsAfterOneSecond = async (hertz: number) => {
+      const nextFrame = stubFrames();
+      const playground = await mount("loop: jr loop");
+      button(playground, "Lancer").click();
+      for (let frame = 0; frame <= hertz; frame++) nextFrame(1000 / hertz);
+      return Number(register(playground, "Pas"));
+    };
+
+    const at60 = await stepsAfterOneSecond(60);
+
+    expect(await stepsAfterOneSecond(120)).toBe(at60);
+    expect(at60).toBeGreaterThan(0);
+  });
+
+  it("does not catch up the time the page spent hidden", async () => {
+    const nextFrame = stubFrames();
+    const playground = await mount("loop: jr loop");
+    button(playground, "Lancer").click();
+    nextFrame();
+    const oneFrame = Number(register(playground, "Pas"));
+
+    // The browser sends no frame to a hidden page.
+    nextFrame(60_000);
+
+    expect(Number(register(playground, "Pas"))).toBe(2 * oneFrame);
+  });
+
   it("shows the memory from the program's first address", async () => {
     const playground = await mount("org #8000\nld a,5\nhalt");
 
@@ -361,7 +409,7 @@ describe("<z80-playground>", () => {
     expect(memoryRows(playground)[0]).toMatch(/^#0000 76 /);
   });
 
-  it("lays out the registers with each secondary on its pair's row, and R under PC", async () => {
+  it("lays out the registers with each secondary on its pair's row, R under PC and the steps under R", async () => {
     const playground = await mount("halt");
     const registerTable = playground.querySelector(".z80-cpu table");
 
@@ -379,6 +427,7 @@ describe("<z80-playground>", () => {
       ["SP"],
       ["PC"],
       ["R"],
+      ["Pas"],
     ]);
   });
 
