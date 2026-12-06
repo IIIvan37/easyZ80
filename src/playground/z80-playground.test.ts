@@ -479,6 +479,18 @@ describe("<z80-playground>", () => {
     expect(listing.scrollTop).toBe(40);
   });
 
+  it("leaves the listing where the reader scrolled it while PC stays", async () => {
+    const playground = await mount("nop\nnop\nnop\nnop\nhalt");
+    const listing = stubListingLayout(playground);
+    button(playground, "Pas à pas").click();
+    button(playground, "Pas à pas").click();
+
+    listing.scrollTop = 0;
+    typeAddress(playground, "#10");
+
+    expect(listing.scrollTop).toBe(0);
+  });
+
   it("runs until the program halts", async () => {
     const playground = await mount("ld b,250\nloop: djnz loop\nhalt");
 

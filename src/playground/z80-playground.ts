@@ -365,13 +365,26 @@ export function definePlayground({
       // The program runs while a frame is requested.
       let frameRequest: number | undefined;
 
+      /** Scrolls the listing, never the page (unlike scrollIntoView), until the line shows whole. */
+      const showInListing = (item: HTMLLIElement) => {
+        const viewTop = listing.getBoundingClientRect().top;
+        // clientHeight leaves out a horizontal scrollbar, which hides the last line.
+        const viewBottom = viewTop + listing.clientHeight;
+        const line = item.getBoundingClientRect();
+        if (line.top < viewTop) listing.scrollTop += line.top - viewTop;
+        else if (line.bottom > viewBottom)
+          listing.scrollTop += line.bottom - viewBottom;
+      };
+      // The listing scrolls only when this line changes: a reader who scrolled it keeps the place.
+      let shownLine: HTMLLIElement | undefined;
+
       const render = () => {
         draw();
         screen.style.borderColor = colour(machine.border);
         const snapshot = machine.snapshot();
+        const paused = frameRequest === undefined;
         // A mark that changes at each frame would only flicker.
-        const changed =
-          frameRequest === undefined ? snapshot.changed : NO_CHANGES;
+        const changed = paused ? snapshot.changed : NO_CHANGES;
         registers.show(
           REGISTER_TABLE.flat().map(({ read }) => read(snapshot, changed)),
         );
@@ -392,19 +405,12 @@ export function definePlayground({
           if (address === snapshot.registers.pc) {
             item.setAttribute("aria-current", "true");
             // A listing that follows PC at each frame would only jump.
-            if (frameRequest === undefined) showInListing(item);
+            if (paused && item !== shownLine) {
+              showInListing(item);
+              shownLine = item;
+            }
           } else item.removeAttribute("aria-current");
         }
-      };
-      /** Scrolls the listing, never the page (unlike scrollIntoView), until the line shows whole. */
-      const showInListing = (item: HTMLLIElement) => {
-        const top = listing.getBoundingClientRect().top;
-        // clientHeight leaves out a horizontal scrollbar, which hides the last line.
-        const bottom = top + listing.clientHeight;
-        const line = item.getBoundingClientRect();
-        if (line.top < top) listing.scrollTop += line.top - top;
-        else if (line.bottom > bottom)
-          listing.scrollTop += line.bottom - bottom;
       };
 
       const stop = () => {
