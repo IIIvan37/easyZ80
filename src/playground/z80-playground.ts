@@ -178,22 +178,21 @@ const registerTable = (steps: string): readonly (readonly RegisterCell[])[] => [
 
 /**
  * The pace of one run: given the time of a frame, the count of instructions
- * owed since the run started. The time elapsed sets it, not the screen's rate.
+ * owed since the last frame. The time elapsed sets it, not the screen's rate.
  */
 function pacer() {
-  let start: number | undefined;
-  let last = 0;
-  let given = 0;
+  let last: number | undefined;
+  // The fraction of an instruction not yet given, between -0.5 and 0.5.
+  let owed = 0;
   return (time: number) => {
-    if (start === undefined) {
-      start = time - FRAME_MS;
-      last = start;
-    }
-    if (time - last > LONGEST_GAP_MS) start += time - last - FRAME_MS;
+    const elapsed =
+      last === undefined || time - last > LONGEST_GAP_MS
+        ? FRAME_MS
+        : time - last;
     last = time;
-    const owed = Math.round(((time - start) * INSTRUCTIONS_PER_SECOND) / 1000);
-    const count = owed - given;
-    given = owed;
+    owed += (elapsed * INSTRUCTIONS_PER_SECOND) / 1000;
+    const count = Math.round(owed);
+    owed -= count;
     return count;
   };
 }
@@ -343,10 +342,11 @@ export function definePlayground({
       const errors = document.createElement("ul");
       errors.setAttribute("role", "alert");
       errors.className = "z80-errors";
-      const registerCells = registerTable(texts.steps);
+      const registerRows = registerTable(texts.steps);
       const registers = table(
-        registerCells.map((row) => row.map(({ name }) => name)),
+        registerRows.map((row) => row.map(({ name }) => name)),
       );
+      const registerCells = registerRows.flat();
       registers.element.className = "z80-registers";
       const flags = table(
         FLAG_NAMES.map((flag) => [flag === "PV" ? "P/V" : flag]),
@@ -423,7 +423,7 @@ export function definePlayground({
         // A mark that changes at each frame would only flicker.
         const changed = paused ? snapshot.changed : NO_CHANGES;
         registers.show(
-          registerCells.flat().map(({ read }) => read(snapshot, changed)),
+          registerCells.map(({ read }) => read(snapshot, changed)),
         );
         memory.show(
           snapshot.memory.address,
@@ -459,7 +459,8 @@ export function definePlayground({
         frameRequest = undefined;
         drawAs(play, "run");
       };
-      let pace = pacer();
+      // Each Run starts a new pace.
+      let pace: ReturnType<typeof pacer>;
       const frame = (time: number) => {
         const count = pace(time);
         if (machine.run(count) < count) stop();
