@@ -169,7 +169,7 @@ function pass(
     } else if (here + encoded.length > MEMORY_SIZE) {
       errors.push({ line, kind: "past-end-of-memory" });
     } else {
-      if (!DATA.test(text)) instructions.push(here);
+      if (!isData(text.split(/\s+/)[0] ?? "")) instructions.push(here);
       // Not push(...encoded): a DEFS of 64 KB is too many arguments.
       for (const value of encoded) bytes.push(value);
     }
@@ -365,8 +365,13 @@ function defs(operands: readonly string[]): number[] | Problem {
   return new Array<number>(count).fill(fill);
 }
 
+/** Whether a line's first word stores data, not an instruction. */
+const isData = (word: string) => {
+  const mnemonic = word.toUpperCase();
+  return ITEMS.has(mnemonic) || mnemonic === "DEFS";
+};
+
 /** The directives that store a list of items, by mnemonic. */
-const DATA = /^def[bws]\b/i;
 
 const ITEMS = new Map([
   ["DEFB", defb],

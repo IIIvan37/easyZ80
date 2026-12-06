@@ -71,11 +71,11 @@ const TEXTS: Readonly<Record<Lang, Texts>> = {
 const SECONDARY_OPCODES = [0xd9, 0x08];
 
 /** Whether an instruction of the program, not a byte of its data, uses the secondary registers. */
-const usesSecondary = ({ blocks, instructions }: Assembly) =>
-  blocks.some(({ address, bytes }) =>
-    instructions.some((start) =>
-      SECONDARY_OPCODES.includes(bytes[start - address] ?? -1),
-    ),
+// The assembler gives one block: an ORG must come before the first byte.
+const usesSecondary = ({ blocks: [block], instructions }: Assembly) =>
+  block !== undefined &&
+  instructions.some((start) =>
+    SECONDARY_OPCODES.includes(block.bytes[start - block.address] ?? -1),
   );
 
 /** The registers, row by row: a pair of the main set shares its row with its secondary. */

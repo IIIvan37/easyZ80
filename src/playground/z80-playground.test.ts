@@ -525,9 +525,7 @@ describe("<z80-playground>", () => {
 
     expect(controls()).toEqual([true, true, true]);
 
-    view.dispatch({
-      changes: { from: 0, to: view.state.doc.length, insert: "ld a,5\nhalt" },
-    });
+    replaceCode(view, "ld a,5\nhalt");
 
     expect(controls()).toEqual([false, false, false]);
   });
