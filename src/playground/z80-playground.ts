@@ -389,10 +389,22 @@ export function definePlayground({
           })),
         );
         for (const { address, item } of lines) {
-          if (address === snapshot.registers.pc)
+          if (address === snapshot.registers.pc) {
             item.setAttribute("aria-current", "true");
-          else item.removeAttribute("aria-current");
+            // A listing that follows PC at each frame would only jump.
+            if (frameRequest === undefined) showInListing(item);
+          } else item.removeAttribute("aria-current");
         }
+      };
+      /** Scrolls the listing, never the page (unlike scrollIntoView), until the line shows whole. */
+      const showInListing = (item: HTMLLIElement) => {
+        const top = listing.getBoundingClientRect().top;
+        // clientHeight leaves out a horizontal scrollbar, which hides the last line.
+        const bottom = top + listing.clientHeight;
+        const line = item.getBoundingClientRect();
+        if (line.top < top) listing.scrollTop += line.top - top;
+        else if (line.bottom > bottom)
+          listing.scrollTop += line.bottom - bottom;
       };
 
       const stop = () => {
