@@ -38,6 +38,8 @@ export type AssemblyError = { readonly line: number } & Problem;
 
 export interface Assembly {
   readonly blocks: readonly Block[];
+  /** The address of each instruction's first byte: the bytes of DEFB, DEFW and DEFS are data. */
+  readonly instructions: readonly number[];
   readonly errors: readonly AssemblyError[];
 }
 
@@ -54,8 +56,8 @@ export function assemble(source: string): Assembly {
     count = first.labels.size;
     first = pass(source, first.labels, true);
   }
-  const { blocks, errors } = pass(source, first.labels, false);
-  return { blocks, errors };
+  const { blocks, instructions, errors } = pass(source, first.labels, false);
+  return { blocks, instructions, errors };
 }
 
 /**
@@ -77,6 +79,7 @@ function pass(
   const labels = new Map<string, number>(known);
   const definedAt = new Map<string, number>();
   const bytes: number[] = [];
+  const instructions: number[] = [];
   const errors: AssemblyError[] = [];
   /** Defines `written`, which names match whatever their case. */
   const define = (written: string, value: number, line: number) => {
@@ -166,11 +169,18 @@ function pass(
     } else if (here + encoded.length > MEMORY_SIZE) {
       errors.push({ line, kind: "past-end-of-memory" });
     } else {
+      if (!isData(text.split(/\s+/)[0] ?? "")) instructions.push(here);
       // Not push(...encoded): a DEFS of 64 KB is too many arguments.
       for (const value of encoded) bytes.push(value);
     }
   }
-  return { blocks: [{ address: origin, bytes }], errors, labels, waiting };
+  return {
+    blocks: [{ address: origin, bytes }],
+    instructions,
+    errors,
+    labels,
+    waiting,
+  };
 }
 
 /** The number `reader` finds in `text`, or why there is none. */
@@ -355,7 +365,14 @@ function defs(operands: readonly string[]): number[] | Problem {
   return new Array<number>(count).fill(fill);
 }
 
+/** Whether a line's first word stores data, not an instruction. */
+const isData = (word: string) => {
+  const mnemonic = word.toUpperCase();
+  return ITEMS.has(mnemonic) || mnemonic === "DEFS";
+};
+
 /** The directives that store a list of items, by mnemonic. */
+
 const ITEMS = new Map([
   ["DEFB", defb],
   ["DEFW", defw],

@@ -11,6 +11,7 @@ z80-playground {
   display: block;
   margin: 1.5rem 0;
   color-scheme: light dark;
+  container-type: inline-size;
 }
 
 z80-playground .cm-editor {
@@ -62,6 +63,43 @@ z80-playground .z80-cpu {
   gap: 1rem;
 }
 
+/* Columns 3 and 4 hold the secondary registers: shown only for a program that uses them. */
+z80-playground
+  .z80-machine:not(.z80-secondary)
+  .z80-registers
+  :is(th, td):nth-child(n + 3) {
+  display: none;
+}
+
+z80-playground .z80-registers th:nth-child(3) {
+  padding-left: 1rem;
+}
+
+z80-playground .z80-state {
+  display: grid;
+  gap: 0.75rem;
+  align-content: start;
+}
+
+z80-playground .z80-memory label {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--z80-muted);
+}
+
+z80-playground .z80-memory input {
+  width: 6ch;
+  font: inherit;
+}
+
+z80-playground .z80-memory input[aria-invalid="true"] {
+  outline: 2px solid var(--z80-error);
+}
+
+z80-playground .z80-memory td {
+  padding: 0 0.25ch;
+}
+
 z80-playground table {
   border-collapse: collapse;
 }
@@ -104,6 +142,17 @@ z80-playground .z80-listing .bytes {
 z80-playground .z80-listing .bytes {
   display: inline-block;
   min-width: 11ch;
+}
+
+/* Below the width that screen, state and listing need side by side (ADR 0008). */
+@container (width < 52rem) {
+  z80-playground .z80-machine {
+    grid-template-columns: var(--z80-screen-box) 1fr;
+  }
+
+  z80-playground .z80-listing {
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 640px) {

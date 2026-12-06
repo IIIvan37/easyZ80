@@ -35,6 +35,18 @@ easyZ80 runs in the browser, through a bundler that handles CSS imports and `new
    </pre></z80-playground>
    ```
 
+## Memory view
+
+Next to the registers, the playground shows 16 bytes of memory. They start at the program's first address, or at the address of the `memory` attribute: 1 to 4 hexadecimal digits, `#` optional. The reader can type another address, written the same way, in the field above the bytes:
+
+```html
+<z80-playground memory="#FFF0"><pre>
+  ld bc, #0507
+  push bc
+  halt
+</pre></z80-playground>
+```
+
 ## Buttons
 
 By default the toolbar buttons show their label as text. To give them the site's own look, pass `drawButton` to `definePlayground`. easyZ80 calls it when it makes each button, and again each time run and pause swap. `action` is a `PlaygroundAction`: `"step"`, `"run"`, `"pause"` or `"reset"`. `label` is in the page's language; a button without text needs it as its accessible name:
