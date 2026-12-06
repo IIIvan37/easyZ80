@@ -375,8 +375,9 @@ export function definePlayground({
         else if (line.bottom > viewBottom)
           listing.scrollTop += line.bottom - viewBottom;
       };
-      // The listing scrolls only when this line changes: a reader who scrolled it keeps the place.
-      let shownLine: HTMLLIElement | undefined;
+      // The listing scrolls only when PC moves: a reader who scrolled it keeps the place.
+      // An address, not the line: an edit rebuilds the lines, and a layout read at each key would slow typing.
+      let shownAddress: number | undefined;
 
       const render = () => {
         draw();
@@ -401,15 +402,18 @@ export function definePlayground({
             changed: changed.flags.includes(flag),
           })),
         );
+        const pc = snapshot.registers.pc;
         for (const { address, item } of lines) {
-          if (address === snapshot.registers.pc) {
-            item.setAttribute("aria-current", "true");
-            // A listing that follows PC at each frame would only jump.
-            if (paused && item !== shownLine) {
-              showInListing(item);
-              shownLine = item;
-            }
-          } else item.removeAttribute("aria-current");
+          if (address === pc) item.setAttribute("aria-current", "true");
+          else item.removeAttribute("aria-current");
+        }
+        // A listing that follows PC at each frame would only jump.
+        if (paused && pc !== shownAddress) {
+          const current = lines.find(({ address }) => address === pc);
+          if (current) {
+            showInListing(current.item);
+            shownAddress = pc;
+          }
         }
       };
 
