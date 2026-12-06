@@ -67,8 +67,16 @@ const TEXTS: Readonly<Record<Lang, Texts>> = {
   },
 };
 
-/** The instructions that use the secondary registers, as the listing writes them. */
-const SECONDARY_INSTRUCTIONS = new Set(["EXX", "EX AF,AF'"]);
+/** The opcodes of EXX and EX AF,AF', the instructions that use the secondary registers. */
+const SECONDARY_OPCODES = [0xd9, 0x08];
+
+/** Whether an instruction of the program, not a byte of its data, uses the secondary registers. */
+const usesSecondary = ({ blocks, instructions }: Assembly) =>
+  blocks.some(({ address, bytes }) =>
+    instructions.some((start) =>
+      SECONDARY_OPCODES.includes(bytes[start - address] ?? -1),
+    ),
+  );
 
 /** The registers, row by row: a pair of the main set shares its row with its secondary. */
 const REGISTER_ROWS = [
@@ -333,7 +341,7 @@ export function definePlayground({
 
       const listing = document.createElement("ol");
       listing.className = "z80-listing";
-      let lines: { address: number; text: string; item: HTMLLIElement }[] = [];
+      let lines: { address: number; item: HTMLLIElement }[] = [];
 
       const screen = document.createElement("canvas");
       screen.width = SCREEN_SIZE;
@@ -458,16 +466,13 @@ export function definePlayground({
               " ",
               span("instruction", line.text),
             );
-            return { address: line.address, text: line.text, item };
+            return { address: line.address, item };
           }),
         );
         listing.replaceChildren(...lines.map(({ item }) => item));
         // While the reader types, a line with an error would show and hide the column at each key.
         if (assembly.errors.length === 0 || !loaded)
-          machineBox.classList.toggle(
-            "z80-secondary",
-            lines.some(({ text }) => SECONDARY_INSTRUCTIONS.has(text)),
-          );
+          machineBox.classList.toggle("z80-secondary", usesSecondary(assembly));
         // A program missing its faulty lines would mislead a beginner: it runs once fixed.
         for (const control of [step, play, reset])
           control.disabled = assembly.errors.length > 0;

@@ -130,6 +130,13 @@ function editorOf(playground: HTMLElement) {
   });
 }
 
+/** Replaces the whole code, as a reader who types it. */
+function replaceCode(view: EditorView, code: string) {
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: code },
+  });
+}
+
 function underlinedLines(view: EditorView) {
   const lines: number[] = [];
   forEachDiagnostic(view.state, (_, from) =>
@@ -194,21 +201,24 @@ describe("<z80-playground>", () => {
     expect(secondaryShown(await mount("ex af,af'\nhalt"))).toBe(true);
   });
 
+  it("does not take a byte of data for EXX or EX AF,AF'", async () => {
+    expect(secondaryShown(await mount("halt\ndefb 8,#D9"))).toBe(false);
+  });
+
+  it("shows the secondary registers of a program that starts with errors", async () => {
+    expect(secondaryShown(await mount("exx\nmov a,b"))).toBe(true);
+  });
+
   it("keeps the secondary registers as they were while the code has errors", async () => {
     const playground = await mount("exx\nhalt");
     const view = await editorOf(playground);
-    const replace = (insert: string) =>
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert },
-      });
-
-    replace("mov a,b\nhalt");
+    replaceCode(view, "mov a,b\nhalt");
     expect(secondaryShown(playground)).toBe(true);
 
-    replace("halt");
+    replaceCode(view, "halt");
     expect(secondaryShown(playground)).toBe(false);
 
-    replace("exx\nmov a,b");
+    replaceCode(view, "exx\nmov a,b");
     expect(secondaryShown(playground)).toBe(false);
   });
 
@@ -603,18 +613,14 @@ describe("<z80-playground>", () => {
     const view = await editorOf(playground);
     expect(playground.querySelector("pre")).toBeNull();
 
-    const replace = (insert: string) =>
-      view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert },
-      });
-    replace("ld a,7\nmov a,b\nhalt");
+    replaceCode(view, "ld a,7\nmov a,b\nhalt");
 
     expect(errors(playground)).toEqual([
       "Ligne 2 : MOV n'est pas une instruction du Z80.",
     ]);
     expect(underlinedLines(view)).toEqual([2]);
 
-    replace("ld a,7\nhalt");
+    replaceCode(view, "ld a,7\nhalt");
     button(playground, "Pas à pas").click();
 
     expect(errors(playground)).toEqual([]);

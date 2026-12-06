@@ -144,8 +144,7 @@ z80-playground .z80-listing .bytes {
   min-width: 11ch;
 }
 
-/* Measured in Chromium: screen, state and a listing line of 4 bytes take 830px side by side.
-   Narrower, as in the blog's 46rem column, the listing goes under them. */
+/* Below the width that screen, state and listing need side by side (ADR 0008). */
 @container (width < 52rem) {
   z80-playground .z80-machine {
     grid-template-columns: var(--z80-screen-box) 1fr;

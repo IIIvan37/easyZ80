@@ -278,6 +278,7 @@ describe("assemble, mistakes of a beginner", () => {
   it("keeps the last byte of memory", () => {
     expect(assemble(" org #FFFF\n nop\n")).toEqual({
       blocks: [{ address: 0xffff, bytes: [0] }],
+      instructions: [0xffff],
       errors: [],
     });
   });
